@@ -1,0 +1,29 @@
+#define IDI_APP          100
+#define IDD_CONFIG       200
+#define IDC_24H          1001
+#define IDC_12H          1002
+#define IDC_SECSTYLE     1003
+#define IDC_BG           1004
+#define IDC_BGVAL        1005
+#define IDC_SIZESLIDER         1006
+#define IDC_SIZEVAL      1007
+#define IDC_FONT         1008
+#define IDC_PREVIEW      1009
+#define IDC_TIMEOUT      1010
+#define IDC_TIMEOUT_SPIN 1011
+#define IDC_ACTIVATE     1012
+#define IDC_SECURE       1013
+#define IDC_WINSETTINGS  1014
+#define IDC_TEST         1015
+#ifndef IDC_STATIC
+#define IDC_STATIC       -1
+#endif
+#define IDR_FONT_ROBOTO  300
+#define IDR_FONT_BARLOW  301
+#define IDC_CARD         1016
+#define IDC_CARDVAL      1017
+#define IDC_FONTPICK     1018
+#define IDC_DIGIT        1019
+#define IDC_DIGITVAL     1020
+#define IDC_PAD          1021
+#define IDC_PADVAL       1022

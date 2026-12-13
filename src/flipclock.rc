@@ -1,0 +1,81 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include <commctrl.h>
+#include "resource.h"
+
+IDI_APP ICON "flipclock.ico"
+IDR_FONT_ROBOTO RCDATA "roboto.ttf"
+IDR_FONT_BARLOW RCDATA "barlow.ttf"
+1 RT_MANIFEST "flipclock.manifest"
+
+/* В Windows описание .scr в списке заставок берётся из строки с id 1 */
+STRINGTABLE
+BEGIN
+    1 "Перекидные часы"
+END
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041904B0"
+    BEGIN
+      VALUE "FileDescription", "Перекидные часы — заставка"
+      VALUE "FileVersion", "1.0.0"
+      VALUE "ProductName", "FlipClock Screensaver"
+      VALUE "OriginalFilename", "FlipClock.scr"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x419, 1200
+  END
+END
+
+IDD_CONFIG DIALOGEX 0, 0, 330, 316
+STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Перекидные часы — настройки"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    CONTROL         "", IDC_PREVIEW, "Static", SS_BLACKRECT, 10, 10, 310, 84
+
+    GROUPBOX        "Вид", IDC_STATIC, 10, 100, 310, 136
+    AUTORADIOBUTTON "24-часовой", IDC_24H, 20, 113, 60, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "12-часовой (AM/PM)", IDC_12H, 82, 113, 90, 10
+    LTEXT           "Секунды:", IDC_STATIC, 178, 113, 34, 9
+    COMBOBOX        IDC_SECSTYLE, 214, 111, 98, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "Фон экрана:", IDC_STATIC, 20, 131, 70, 9
+    CONTROL         "", IDC_BG, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 90, 128, 190, 15
+    LTEXT           "0%", IDC_BGVAL, 284, 131, 30, 9
+    LTEXT           "Плитки:", IDC_STATIC, 20, 149, 70, 9
+    CONTROL         "", IDC_CARD, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 90, 146, 190, 15
+    LTEXT           "30%", IDC_CARDVAL, 284, 149, 30, 9
+    LTEXT           "Цифры:", IDC_STATIC, 20, 167, 70, 9
+    CONTROL         "", IDC_DIGIT, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 90, 164, 190, 15
+    LTEXT           "94%", IDC_DIGITVAL, 284, 167, 30, 9
+    LTEXT           "Поля плитки:", IDC_STATIC, 20, 185, 70, 9
+    CONTROL         "", IDC_PAD, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 90, 182, 190, 15
+    LTEXT           "30%", IDC_PADVAL, 284, 185, 30, 9
+    LTEXT           "Размер часов:", IDC_STATIC, 20, 203, 70, 9
+    CONTROL         "", IDC_SIZESLIDER, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 90, 200, 190, 15
+    LTEXT           "80%", IDC_SIZEVAL, 284, 203, 30, 9
+    LTEXT           "Шрифт:", IDC_STATIC, 20, 220, 70, 9
+    COMBOBOX        IDC_FONT, 90, 218, 150, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Другой шрифт…", IDC_FONTPICK, 244, 217, 68, 14, WS_TABSTOP
+
+    GROUPBOX        "Запуск", IDC_STATIC, 10, 241, 310, 48
+    LTEXT           "Включать после простоя, мин:", IDC_STATIC, 20, 255, 110, 9
+    EDITTEXT        IDC_TIMEOUT, 132, 253, 36, 12, ES_NUMBER | WS_TABSTOP
+    CONTROL         "", IDC_TIMEOUT_SPIN, UPDOWN_CLASS, UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_ARROWKEYS | UDS_NOTHOUSANDS, 0, 0, 0, 0
+    AUTOCHECKBOX    "Сделать заставкой Windows", IDC_ACTIVATE, 180, 254, 135, 10, WS_TABSTOP
+    AUTOCHECKBOX    "Требовать вход в систему при выходе из заставки", IDC_SECURE, 20, 272, 220, 10, WS_TABSTOP
+
+    PUSHBUTTON      "Проверить", IDC_TEST, 10, 296, 60, 14
+    PUSHBUTTON      "Параметры заставки Windows…", IDC_WINSETTINGS, 74, 296, 120, 14
+    DEFPUSHBUTTON   "OK", IDOK, 210, 296, 52, 14
+    PUSHBUTTON      "Отмена", IDCANCEL, 268, 296, 52, 14
+END
