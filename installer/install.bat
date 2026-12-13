@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal
-rem Установка заставки «Перекидные часы» в C:\Windows\System32
+rem Установка заставки FlipClock в C:\Windows\System32
 
 net session >nul 2>&1
 if %errorlevel% neq 0 (

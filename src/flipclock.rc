@@ -11,7 +11,7 @@ IDR_FONT_BARLOW RCDATA "barlow.ttf"
 /* В Windows описание .scr в списке заставок берётся из строки с id 1 */
 STRINGTABLE
 BEGIN
-    1 "Перекидные часы"
+    1 "FlipClock"
 END
 
 VS_VERSION_INFO VERSIONINFO
@@ -24,9 +24,12 @@ BEGIN
   BEGIN
     BLOCK "041904B0"
     BEGIN
-      VALUE "FileDescription", "Перекидные часы — заставка"
+      VALUE "CompanyName", "ARTEZ WEB Custom"
+      VALUE "FileDescription", "FlipClock — заставка для Windows"
+      VALUE "LegalCopyright", "© 2026 ARTEZ WEB Custom"
+      VALUE "InternalName", "FlipClock"
       VALUE "FileVersion", "1.0.0"
-      VALUE "ProductName", "FlipClock Screensaver"
+      VALUE "ProductName", "FlipClock"
       VALUE "OriginalFilename", "FlipClock.scr"
     END
   END
@@ -36,9 +39,9 @@ BEGIN
   END
 END
 
-IDD_CONFIG DIALOGEX 0, 0, 330, 316
+IDD_CONFIG DIALOGEX 0, 0, 330, 330
 STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Перекидные часы — настройки"
+CAPTION "FlipClock — настройки"
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
     CONTROL         "", IDC_PREVIEW, "Static", SS_BLACKRECT, 10, 10, 310, 84
@@ -74,8 +77,9 @@ BEGIN
     AUTOCHECKBOX    "Сделать заставкой Windows", IDC_ACTIVATE, 180, 254, 135, 10, WS_TABSTOP
     AUTOCHECKBOX    "Требовать вход в систему при выходе из заставки", IDC_SECURE, 20, 272, 220, 10, WS_TABSTOP
 
-    PUSHBUTTON      "Проверить", IDC_TEST, 10, 296, 60, 14
-    PUSHBUTTON      "Параметры заставки Windows…", IDC_WINSETTINGS, 74, 296, 120, 14
-    DEFPUSHBUTTON   "OK", IDOK, 210, 296, 52, 14
-    PUSHBUTTON      "Отмена", IDCANCEL, 268, 296, 52, 14
+    LTEXT           "FlipClock 1.0  ·  Разработчик: ARTEZ WEB Custom  ·  © 2026", IDC_STATIC, 10, 296, 310, 9, WS_DISABLED
+    PUSHBUTTON      "Проверить", IDC_TEST, 10, 310, 60, 14
+    PUSHBUTTON      "Параметры заставки Windows…", IDC_WINSETTINGS, 74, 310, 120, 14
+    DEFPUSHBUTTON   "OK", IDOK, 210, 310, 52, 14
+    PUSHBUTTON      "Отмена", IDCANCEL, 268, 310, 52, 14
 END

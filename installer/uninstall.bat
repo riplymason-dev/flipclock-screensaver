@@ -13,6 +13,6 @@ if %errorlevel% equ 0 (
 )
 del /f /q "%SystemRoot%\System32\FlipClock.scr" >nul 2>&1
 reg delete "HKCU\Software\FlipClockScreensaver" /f >nul 2>&1
-echo Заставка «Перекидные часы» удалена.
+echo Заставка FlipClock удалена.
 pause
 endlocal
