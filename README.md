@@ -6,7 +6,7 @@
 
 Заставка (.scr) в стиле перекидных часов. Чистый C + Win32 API + GDI+, один файл без зависимостей, работает офлайн.
 
-Готовый `FlipClock.scr` скачивается со страницы Releases.
+Готовый файл: [dist/FlipClock.scr](dist/FlipClock.scr) (откройте и нажмите «Download raw file»).
 
 ## Сборка
 
