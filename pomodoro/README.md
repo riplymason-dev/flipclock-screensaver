@@ -4,6 +4,8 @@
 
 Готовый файл: [dist/FlipPomodoro-Windows.exe](../dist/FlipPomodoro-Windows.exe) (откройте и нажмите «Download raw file»). Его можно хранить в любой папке.
 
+![FlipPomodoro](screenshot.png)
+
 ## Как работает
 
 1. «Старт» запускает 25 минут работы. Полоска показывает, сколько прошло.
