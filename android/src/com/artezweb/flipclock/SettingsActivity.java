@@ -299,6 +299,8 @@ public final class SettingsActivity extends Activity {
             startActivity(new Intent(Settings.ACTION_DREAM_SETTINGS));
             toast(R.string.dream_choose);
         } catch (ActivityNotFoundException e) {
+            // у Android TV раздел «Заставка» есть не везде и отдельно не открывается
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
             toast(R.string.dream_missing);
         }
     }

@@ -28,7 +28,7 @@ if [ "$PART" = ui ]; then
 echo "== настройки"
 sh am start -W -n $P/.SettingsActivity; sleep 3; shot settings
 echo "== без разрешения adb"
-tap "Сделать FlipClock"; shot no-permission; sh dumpsys activity activities | grep -m1 -i resumed
+tap "Сделать FlipClock"; shot no-permission; sh input keyevent KEYCODE_BACK; sleep 1; sh dumpsys activity activities | grep -m1 -i resumed
 echo "== с разрешением adb"
 sh pm grant $P android.permission.WRITE_SECURE_SETTINGS
 sh appops set $P WRITE_SETTINGS allow
