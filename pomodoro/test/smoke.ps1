@@ -12,7 +12,7 @@ public static class W {
   [DllImport("user32", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32")] public static extern bool GetWindowRect(IntPtr h, out RC r);
   [DllImport("user32")] public static extern bool GetClientRect(IntPtr h, out RC r);
-  [DllImport("user32")] public static extern bool SetDlgItemInt(IntPtr h, int id, uint v, bool s);
+  [DllImport("user32", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] public static extern IntPtr SendText(IntPtr h, uint m, IntPtr w, string s);
   [DllImport("user32")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
   [DllImport("user32")] public static extern bool SetProcessDPIAware();
   [DllImport("user32")] public static extern int GetWindowLong(IntPtr h, int i);
@@ -65,7 +65,7 @@ Key 0x52; Key 0x4E; $t = [W]::Title($h); Check 'снова работа' ($t -eq
 Key 0x53; Start-Sleep -Milliseconds 500
 $d = [W]::FindWindow('#32770', 'FlipPomodoro — настройки'); Check 'окно настроек' ($d -ne 0) $d
 Shot '3-settings' $d
-[void][W]::SetDlgItemInt($d, 1001, 50, $false)
+[void][W]::SendText([W]::GetDlgItem($d, 1001), 0x0C, 0, '50')
 [void][W]::PostMessage($d, 0x111, 1, [W]::GetDlgItem($d, 1)); Start-Sleep -Milliseconds 500
 $t = [W]::Title($h); Check 'новое время работы' ($t -eq '50:00 Работа (не начат)') $t
 

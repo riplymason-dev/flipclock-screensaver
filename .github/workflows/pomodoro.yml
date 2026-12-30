@@ -13,6 +13,14 @@ jobs:
       - name: Проверка в Windows
         shell: pwsh
         run: pomodoro/test/smoke.ps1 -Exe "$PWD/dist/FlipPomodoro-Windows.exe" -Shots "$PWD/shots"
+      - name: Снимки в журнал
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem shots/*.png | ForEach-Object {
+            $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+            for ($i = 0; $i -lt $b.Length; $i += 4000) { "SHOT $($_.BaseName) " + $b.Substring($i, [Math]::Min(4000, $b.Length - $i)) }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
