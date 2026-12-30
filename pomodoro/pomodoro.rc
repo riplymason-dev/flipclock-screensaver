@@ -1,0 +1,78 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include <commctrl.h>
+#include "resource.h"
+
+IDI_APP ICON "pomodoro.ico"
+IDR_FONT_ROBOTO RCDATA "../src/roboto.ttf"
+IDR_FONT_BARLOW RCDATA "../src/barlow.ttf"
+1 RT_MANIFEST "pomodoro.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041904B0"
+    BEGIN
+      VALUE "CompanyName", "ARTEZ WEB Custom"
+      VALUE "FileDescription", "FlipPomodoro — помодоро-таймер для Windows"
+      VALUE "LegalCopyright", "© 2026 ARTEZ WEB Custom"
+      VALUE "InternalName", "FlipPomodoro"
+      VALUE "FileVersion", "1.0.0"
+      VALUE "ProductName", "FlipPomodoro"
+      VALUE "OriginalFilename", "FlipPomodoro.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x419, 1200
+  END
+END
+
+IDD_SETTINGS DIALOGEX 0, 0, 290, 262
+STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "FlipPomodoro — настройки"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    GROUPBOX        "Время, мин", IDC_STATIC, 10, 6, 270, 50
+    LTEXT           "Работа:", IDC_STATIC, 20, 21, 28, 9
+    EDITTEXT        IDC_WORK, 50, 19, 32, 12, ES_NUMBER | WS_TABSTOP
+    CONTROL         "", IDC_WORK_SPIN, UPDOWN_CLASS, UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_ARROWKEYS, 0, 0, 0, 0
+    LTEXT           "Перерыв:", IDC_STATIC, 92, 21, 34, 9
+    EDITTEXT        IDC_SHORT, 128, 19, 32, 12, ES_NUMBER | WS_TABSTOP
+    CONTROL         "", IDC_SHORT_SPIN, UPDOWN_CLASS, UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_ARROWKEYS, 0, 0, 0, 0
+    LTEXT           "Длинный перерыв:", IDC_STATIC, 170, 21, 66, 9
+    EDITTEXT        IDC_LONG, 238, 19, 32, 12, ES_NUMBER | WS_TABSTOP
+    CONTROL         "", IDC_LONG_SPIN, UPDOWN_CLASS, UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_ARROWKEYS, 0, 0, 0, 0
+    AUTOCHECKBOX    "Сразу начинать следующий этап", IDC_AUTONEXT, 20, 39, 200, 10, WS_TABSTOP
+
+    GROUPBOX        "Сигнал", IDC_STATIC, 10, 60, 270, 32
+    LTEXT           "Громкость:", IDC_STATIC, 20, 74, 50, 9
+    CONTROL         "", IDC_VOLUME, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 70, 71, 110, 15
+    LTEXT           "", IDC_VOLUMEVAL, 184, 74, 28, 9
+    PUSHBUTTON      "Проверить", IDC_SOUNDTEST, 214, 71, 56, 14, WS_TABSTOP
+
+    GROUPBOX        "Вид", IDC_STATIC, 10, 96, 270, 108
+    LTEXT           "Фон:", IDC_STATIC, 20, 111, 50, 9
+    CONTROL         "", IDC_BG, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 70, 108, 170, 15
+    LTEXT           "", IDC_BGVAL, 244, 111, 30, 9
+    LTEXT           "Плитки:", IDC_STATIC, 20, 129, 50, 9
+    CONTROL         "", IDC_CARD, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 70, 126, 170, 15
+    LTEXT           "", IDC_CARDVAL, 244, 129, 30, 9
+    LTEXT           "Цифры:", IDC_STATIC, 20, 147, 50, 9
+    CONTROL         "", IDC_DIGIT, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 70, 144, 170, 15
+    LTEXT           "", IDC_DIGITVAL, 244, 147, 30, 9
+    LTEXT           "Шрифт:", IDC_STATIC, 20, 167, 50, 9
+    COMBOBOX        IDC_FONT, 72, 165, 126, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Другой шрифт…", IDC_FONTPICK, 202, 164, 68, 14, WS_TABSTOP
+    AUTOCHECKBOX    "Держать поверх других окон", IDC_TOPMOST, 20, 187, 200, 10, WS_TABSTOP
+
+    LTEXT           "Пробел: старт и пауза. N: следующий этап. R: этап заново. F11: на весь экран.", IDC_STATIC, 10, 211, 270, 9
+    LTEXT           "FlipPomodoro 1.0  ·  ARTEZ WEB Custom  ·  © 2026", IDC_STATIC, 10, 224, 270, 9, WS_DISABLED
+    DEFPUSHBUTTON   "OK", IDOK, 170, 241, 52, 14
+    PUSHBUTTON      "Отмена", IDCANCEL, 228, 241, 52, 14
+END

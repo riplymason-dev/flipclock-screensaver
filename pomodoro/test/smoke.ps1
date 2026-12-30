@@ -1,0 +1,101 @@
+# Проверка готового FlipPomodoro-Windows.exe на настоящей Windows: клавиши, мышь, цикл этапов, снимки.
+param([string]$Exe, [string]$Shots)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public struct RC { public int L, T, R, B; }
+public static class W {
+  [DllImport("user32", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32")] public static extern bool GetWindowRect(IntPtr h, out RC r);
+  [DllImport("user32")] public static extern bool GetClientRect(IntPtr h, out RC r);
+  [DllImport("user32")] public static extern bool SetDlgItemInt(IntPtr h, int id, uint v, bool s);
+  [DllImport("user32")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int c, bool r);
+  public static string Title(IntPtr h) { var s = new StringBuilder(99); GetWindowText(h, s, 99); return s.ToString(); }
+}
+'@
+[void][W]::SetProcessDPIAware()
+New-Item -ItemType Directory -Force $Shots | Out-Null
+$key = 'HKCU:\Software\FlipClockPomodoro'
+$script:h = [IntPtr]::Zero
+$script:bad = 0
+
+function Check($name, $ok, $info) { if (!$ok) { $script:bad++ }; "$(if ($ok) {'OK  '} else {'FAIL'}) $name  [$info]" }
+function Start-App([string]$a) {
+  if ($a) { Start-Process $Exe $a } else { Start-Process $Exe }
+  foreach ($i in 1..50) { Start-Sleep -Milliseconds 100; $script:h = [W]::FindWindow('FlipPomodoroWnd', $null); if ($h -ne 0) { break } }
+  if ($h -eq 0) { throw 'окно не появилось' }
+  Start-Sleep -Milliseconds 700
+}
+function Stop-App { [void][W]::PostMessage($h, 0x10, 0, 0); Start-Sleep -Milliseconds 800 }
+function Key($k) { [void][W]::PostMessage($h, 0x100, $k, 1); [void][W]::PostMessage($h, 0x101, $k, 0xC0000001L); Start-Sleep -Milliseconds 300 }
+function Rect($w) { $r = New-Object RC; [void][W]::GetWindowRect($w, [ref]$r); $r }
+function Shot($name, $w) {
+  $r = Rect $w; $b = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+  $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($r.L, $r.T, 0, 0, $b.Size); $b.Save("$Shots/$name.png"); $g.Dispose(); $b.Dispose()
+}
+
+Remove-Item $key -Recurse -ErrorAction Ignore
+Start-App
+$t = [W]::Title($h); Check 'первый запуск' ($t -eq '25:00 Работа (не начат)') $t
+$r = Rect $h; $wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+Check 'правый нижний угол' ($wa.Right - $r.R -in 0..40 -and $wa.Bottom - $r.B -in 0..40) "$($r.L),$($r.T),$($r.R),$($r.B) из $wa"
+Check 'поверх окон' (([W]::GetWindowLong($h, -20) -band 8) -ne 0) ''
+Shot '1-start' $h
+# щелчок мышью по «Старт»
+$c = New-Object RC; [void][W]::GetClientRect($h, [ref]$c)
+$u = [Math]::Min($c.R / 340, $c.B / 270)
+$pt = [IntPtr]([int]($c.R / 2) -bor ([int]($c.B - 28 * $u) -shl 16))
+[void][W]::PostMessage($h, 0x201, 1, $pt); [void][W]::PostMessage($h, 0x202, 0, $pt)
+Start-Sleep -Milliseconds 1150; foreach ($i in 1..4) { Shot "2-flip$i" $h; Start-Sleep -Milliseconds 60 }
+Start-Sleep -Seconds 1
+$t = [W]::Title($h); Check 'идёт после щелчка' ($t -match '^24:5\d Работа$') $t
+Key 0x20; $a = [W]::Title($h); Start-Sleep -Milliseconds 1500; $t = [W]::Title($h)
+Check 'пауза держит время' ($a -eq $t -and $t -match 'пауза') $t
+Key 0x4E; $t = [W]::Title($h); Check 'следующий этап' ($t -eq '05:00 Перерыв (не начат)') $t
+Key 0x52; Key 0x4E; $t = [W]::Title($h); Check 'снова работа' ($t -eq '25:00 Работа (не начат)') $t
+
+# настройки
+Key 0x53; Start-Sleep -Milliseconds 500
+$d = [W]::FindWindow('#32770', 'FlipPomodoro — настройки'); Check 'окно настроек' ($d -ne 0) $d
+Shot '3-settings' $d
+[void][W]::SetDlgItemInt($d, 1001, 50, $false)
+[void][W]::PostMessage($d, 0x111, 1, [W]::GetDlgItem($d, 1)); Start-Sleep -Milliseconds 500
+$t = [W]::Title($h); Check 'новое время работы' ($t -eq '50:00 Работа (не начат)') $t
+
+# весь экран и обратно
+$a = Rect $h; Key 0x20; Key 0x7A; $f = Rect $h; $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+Check 'весь экран' ($f.R - $f.L -eq $s.Width -and $f.B - $f.T -eq $s.Height) "$($f.R)x$($f.B)"
+Shot '4-full' $h; Start-Sleep -Milliseconds 3600; Shot '5-full-idle' $h
+Key 0x1B; $b = Rect $h; Check 'обратно в окно' ("$($a.L) $($a.T) $($a.R) $($a.B)" -eq "$($b.L) $($b.T) $($b.R) $($b.B)") "$($b.L),$($b.T)"
+
+# окно запоминает место; минимальный размер
+[void][W]::MoveWindow($h, 60, 50, 100, 100, $true); Start-Sleep -Milliseconds 300; Shot '6-min' $h
+[void][W]::MoveWindow($h, 60, 50, 640, 420, $true); Start-Sleep -Milliseconds 300; Shot '7-wide' $h
+Stop-App; Check 'закрылось' ([W]::FindWindow('FlipPomodoroWnd', $null) -eq 0) ''
+
+# полный круг в ускоренном режиме: 3/2/4 «минуты» = секунды
+Set-ItemProperty $key WorkMinutes 3; Set-ItemProperty $key BreakMinutes 2; Set-ItemProperty $key LongBreakMinutes 4
+Start-App '/fast'
+$b = Rect $h; Check 'помнит место' ($b.L -eq 60 -and $b.T -eq 50 -and $b.R -eq 700) "$($b.L),$($b.T),$($b.R)"
+Start-Process $Exe; Start-Sleep -Milliseconds 700
+Check 'второй запуск не создаёт копию' (@(Get-Process FlipPomodoro*).Count -eq 1) ''
+Key 0x20
+$seq = @(); $w = [Diagnostics.Stopwatch]::StartNew()
+while ($w.Elapsed.TotalSeconds -lt 24) {
+  $n = [W]::Title($h) -replace '^\S+ ', ''
+  if (!$seq.Count -or $seq[-1] -ne $n) { $seq += $n; if ($n -eq 'Длинный перерыв') { Start-Sleep -Milliseconds 700; Shot '8-long' $h } }
+  Start-Sleep -Milliseconds 100
+}
+$t = $seq -join ' > '
+Check 'круг этапов' ($t -eq 'Работа > Перерыв > Работа > Перерыв > Работа > Перерыв > Работа > Длинный перерыв > Работа') $t
+Shot '9-new-round' $h
+Stop-App
+if ($bad) { "Ошибок: $bad"; exit 1 }
+'Всё прошло'
