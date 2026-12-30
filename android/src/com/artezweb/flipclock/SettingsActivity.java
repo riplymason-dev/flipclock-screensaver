@@ -267,7 +267,8 @@ public final class SettingsActivity extends Activity {
         String[] names = new String[idleMinutes.length];
         int selected = 0;
         for (int i = 0; i < names.length; i++) {
-            names[i] = getString(R.string.idle_minutes, idleMinutes[i]);
+            names[i] = idleMinutes[i] == 0 ? getString(R.string.idle_never)
+                    : getString(R.string.idle_minutes, idleMinutes[i]);
             if (idleMinutes[i] == now) selected = i;
         }
         idle.setAdapter(adapter(names));

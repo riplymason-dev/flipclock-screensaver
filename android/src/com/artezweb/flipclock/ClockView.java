@@ -1,6 +1,7 @@
 package com.artezweb.flipclock;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -23,10 +24,13 @@ final class ClockView extends View {
     private static final float SMALL = 0.36f;     // плитка секунд
     private static final float BAR_GAP = 0.065f, BAR = 0.011f; // полоса, доли высоты плитки
 
-    /** Одна сторона пластинки: контуры цифр и мелкой подписи. */
+    /**
+     * Одна сторона пластинки, готовая картинка. Рисуется процессором со сглаживанием
+     * только при смене цифр: видеоядро рисует мелкие контуры с зазубринами.
+     */
     private static final class Face {
         String text = "", corner = "";
-        final Path path = new Path();
+        Bitmap image;
     }
 
     private static final class Card {
@@ -44,6 +48,8 @@ final class ClockView extends View {
     private final RectF tmp = new RectF();
     private final Rect bounds = new Rect();
     private final Path glyphs = new Path();
+    private final Paint blit = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Rect src = new Rect();
     private final boolean preview;
 
     private Config cfg;
@@ -154,13 +160,14 @@ final class ClockView extends View {
         if (barOn) unitsH += th * (BAR_GAP + BAR);
         float k = Math.min(w * cfg.sizePct / 100f / unitsW, h * 0.9f / unitsH);
 
-        float cw = tw * k, ch = th * k, g = gap * k;
-        float x0 = (w - unitsW * k) / 2, y0 = (h - unitsH * k) / 2;
+        // целые пиксели (высота чётная): картинки плиток ложатся на экран без размытия
+        int cw = even(tw * k), ch = even(th * k), g = Math.round(gap * k);
+        int x0 = Math.round((w - unitsW * k) / 2), y0 = Math.round((h - unitsH * k) / 2);
         cards[0].box.set(x0, y0, x0 + cw, y0 + ch);
         cards[1].box.set(cards[0].box);
         cards[1].box.offset(stacked ? 0 : cw + g, stacked ? ch + g : 0);
         RectF last = cards[1].box;
-        float sw = cw * SMALL, sh = ch * SMALL;
+        int sw = even(cw * SMALL), sh = even(ch * SMALL);
         if (stacked) cards[2].box.set(last.right - sw, last.bottom + g, last.right, last.bottom + g + sh);
         else cards[2].box.set(last.right + g, last.bottom - sh, last.right + g + sw, last.bottom);
         cards[0].em = cards[1].em = REF * k;
@@ -180,6 +187,8 @@ final class ClockView extends View {
         tick(false);
         invalidate();
     }
+
+    private static int even(float v) { return Math.max(2, Math.round(v / 2) * 2); }
 
     /** Обновляет цифры; animate = перелистывать изменившиеся плитки. */
     private void tick(boolean animate) {
@@ -214,24 +223,34 @@ final class ClockView extends View {
         invalidate();
     }
 
-    /** Строит контуры в координатах плитки. Середина цифр попадает точно на линию сгиба. */
+    /** Рисует плитку в картинку. Середина цифр попадает точно на линию сгиба. */
     private void build(Card c, Face f, String txt, String corner, boolean cornerRight) {
         float w = c.box.width(), h = c.box.height();
         f.text = txt;
         f.corner = corner;
-        f.path.rewind();
+        int iw = Math.round(w), ih = Math.round(h);
+        if (f.image == null || f.image.getWidth() != iw || f.image.getHeight() != ih) {
+            f.image = Bitmap.createBitmap(iw, ih, Bitmap.Config.ARGB_8888);
+        } else {
+            f.image.eraseColor(0);
+        }
+        Canvas canvas = new Canvas(f.image);
+        fill.setColor(cfg.cardColor());
+        tmp.set(0, 0, w, h);
+        canvas.drawRoundRect(tmp, w / 16, w / 16, fill);
+        fill.setColor(cfg.digitColor());
         text.setTextSize(REF);
         text.getTextBounds(txt, 0, txt.length(), bounds);
         float k = c.em / REF;
         text.setTextSize(c.em);
         text.getTextPath(txt, 0, txt.length(), w / 2 - bounds.exactCenterX() * k,
                 h / 2 - (inkTop + inkBottom) / 2 * k, glyphs);
-        f.path.addPath(glyphs);
+        canvas.drawPath(glyphs, fill);
         if (!corner.isEmpty()) {
             text.setTextSize(smallEm);
             float x = cornerRight ? w * 0.93f - text.measureText(corner) : w * 0.07f;
             text.getTextPath(corner, 0, corner.length(), x, h * 0.92f, glyphs);
-            f.path.addPath(glyphs);
+            canvas.drawPath(glyphs, fill);
         }
     }
 
@@ -259,7 +278,7 @@ final class ClockView extends View {
         float t = c.animating ? (now - c.animStart) / (float) ANIM_MS : 1;
         if (t >= 1) {
             c.animating = false;
-            drawFace(canvas, c.cur, w, h);
+            canvas.drawBitmap(c.cur.image, 0, 0, blit);
         } else {
             t = Math.max(0, t);
             // сверху уже новое значение, снизу ещё старое, между ними падает пластинка
@@ -276,23 +295,17 @@ final class ClockView extends View {
         return c.animating;
     }
 
+    /** Половина плитки, сжатая к линии сгиба в scale раз. */
     private void drawHalf(Canvas canvas, Face f, float w, float h, boolean top, float scale) {
-        if (scale < 0.004f) return;
-        canvas.save();
-        canvas.scale(1, scale, 0, h / 2);
-        if (top) canvas.clipRect(0, 0, w, h / 2);
-        else canvas.clipRect(0, h / 2, w, h);
-        drawFace(canvas, f, w, h);
-        canvas.restore();
-    }
-
-    private void drawFace(Canvas canvas, Face f, float w, float h) {
-        // подложка непрозрачна всегда, иначе при чёрных плитках просвечивала бы нижняя сторона
-        fill.setColor(cfg.cardColor());
-        tmp.set(0, 0, w, h);
-        canvas.drawRoundRect(tmp, w / 16, w / 16, fill);
-        fill.setColor(cfg.digitColor());
-        canvas.drawPath(f.path, fill);
+        int iw = Math.round(w), half = Math.round(h / 2);
+        if (top) {
+            src.set(0, 0, iw, half);
+            tmp.set(0, half - half * scale, w, half);
+        } else {
+            src.set(0, half, iw, half * 2);
+            tmp.set(0, half, w, half + half * scale);
+        }
+        canvas.drawBitmap(f.image, src, tmp, blit);
     }
 
     private void drawBar(Canvas canvas) {

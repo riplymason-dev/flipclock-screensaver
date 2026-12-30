@@ -28,6 +28,7 @@
     <string name="show_clock">Показать часы</string>
     <string name="idle">Включать после простоя</string>
     <string name="idle_minutes">%1$d мин</string>
+    <string name="idle_never">никогда</string>
     <string name="idle_allow">Разрешите приложению FlipClock менять системные настройки и выберите время ещё раз</string>
     <string name="idle_denied">Система не дала изменить время. Задайте его в настройках заставки</string>
     <string name="dream_set">Сделать FlipClock заставкой</string>

@@ -43,6 +43,11 @@ echo "== часы"
 sh am start -W -n $P/.ClockActivity; sleep 6; shot clock
 sh input keyevent KEYCODE_DPAD_CENTER; sleep 1; shot clock-button
 sh input keyevent KEYCODE_BACK; sleep 1
+echo "== секунды и перелистывание"
+sh am start -S -W -n $P/.SettingsActivity; sleep 2; shot settings-5
+tap "нет"; tap "маленькая плитка"
+sh am start -W -n $P/.ClockActivity; sleep 6
+for i in 1 2 3 4 5 6; do shot flip-$i; done
 no_crash
 exit
 fi

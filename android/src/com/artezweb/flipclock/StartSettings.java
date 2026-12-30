@@ -17,8 +17,10 @@ final class StartSettings {
 
     private StartSettings() { }
 
+    /** 0, если экран настроен не гаснуть: тогда и заставка не включается. */
     static int idleMinutes(Context c) {
         long ms = Settings.System.getInt(c.getContentResolver(), Settings.System.SCREEN_OFF_TIMEOUT, 0);
+        if (ms <= 0 || ms > 24 * 3600000L) return 0;
         return (int) Math.max(1, Math.round(ms / 60000.0));
     }
 
