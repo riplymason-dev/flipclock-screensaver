@@ -41,11 +41,6 @@ jobs:
           done
           timeout 5 adb shell true || { tail -20 shots/emu.log; exit 1; }
           android/test/smoke.sh ${{ matrix.part }} android/FlipClock.apk shots
-      - name: Снимки в журнал (временно)
-        if: always()
-        run: |
-          which convert || sudo apt-get install -y -qq imagemagick
-          for f in shots/*.png; do echo "IMG $(basename $f) $(convert $f -resize 1280x -quality 80 jpg:- | base64 -w0)"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
