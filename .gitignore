@@ -1,2 +1,4 @@
 *.o
 /FlipClock.scr
+android/build/
+android/FlipClock.apk
