@@ -29,7 +29,7 @@ $script:bad = 0
 function Check($name, $ok, $info) { if (!$ok) { $script:bad++ }; "$(if ($ok) {'OK  '} else {'FAIL'}) $name  [$info]" }
 function Start-App([string]$a) {
   if ($a) { Start-Process $Exe $a } else { Start-Process $Exe }
-  foreach ($i in 1..50) { Start-Sleep -Milliseconds 100; $script:h = [W]::FindWindow('FlipPomodoroWnd', $null); if ($h -ne 0) { break } }
+  foreach ($i in 1..50) { Start-Sleep -Milliseconds 100; $script:h = [W]::FindWindow('FlipPomodoroWnd', [NullString]::Value); if ($h -ne 0) { break } }
   if ($h -eq 0) { throw 'окно не появилось' }
   Start-Sleep -Milliseconds 700
 }
@@ -78,7 +78,7 @@ Key 0x1B; $b = Rect $h; Check 'обратно в окно' ("$($a.L) $($a.T) $($
 # окно запоминает место; минимальный размер
 [void][W]::MoveWindow($h, 60, 50, 100, 100, $true); Start-Sleep -Milliseconds 300; Shot '6-min' $h
 [void][W]::MoveWindow($h, 60, 50, 640, 420, $true); Start-Sleep -Milliseconds 300; Shot '7-wide' $h
-Stop-App; Check 'закрылось' ([W]::FindWindow('FlipPomodoroWnd', $null) -eq 0) ''
+Stop-App; Check 'закрылось' ([W]::FindWindow('FlipPomodoroWnd', [NullString]::Value) -eq 0) ''
 
 # полный круг в ускоренном режиме: 3/2/4 «минуты» = секунды
 Set-ItemProperty $key WorkMinutes 3; Set-ItemProperty $key BreakMinutes 2; Set-ItemProperty $key LongBreakMinutes 4
