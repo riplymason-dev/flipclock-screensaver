@@ -13,6 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [29, 34]
+        part: [ui, idle]
     steps:
       - uses: actions/checkout@v4
       - name: Сборка
@@ -23,15 +24,22 @@ jobs:
       - name: Эмулятор Android TV
         run: |
           sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME=$RUNNER_TEMP/avd; mkdir -p "$ANDROID_AVD_HOME"
           export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
           IMG="system-images;android-${{ matrix.api }};android-tv;x86"
           yes | sdkmanager --install emulator "$IMG" >/dev/null
           echo no | avdmanager create avd -n tv -k "$IMG" -d tv_1080p
-          nohup emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >emu.log 2>&1 &
-          timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-          android/test/smoke.sh android/FlipClock.apk shots
+          mkdir -p shots
+          emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >shots/emu.log 2>&1 &
+          for i in $(seq 1 100); do
+            [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            kill -0 $! || { cat shots/emu.log; exit 1; }
+            sleep 3
+          done
+          tail -5 shots/emu.log
+          android/test/smoke.sh ${{ matrix.part }} android/FlipClock.apk shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots-${{ matrix.api }}
+          name: shots-${{ matrix.api }}-${{ matrix.part }}
           path: shots

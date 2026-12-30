@@ -1,7 +1,8 @@
 #!/bin/bash
-# Проверка на подключённом устройстве или эмуляторе: smoke.sh FlipClock.apk папка-для-снимков
+# Проверка на подключённом устройстве или эмуляторе: smoke.sh ui|idle FlipClock.apk папка-для-снимков
+# ui: экраны и настройки; idle: ждёт 5 минут, пока заставка включится сама
 set -eu
-APK=$1 OUT=$2 P=com.artezweb.flipclock
+PART=$1 APK=$2 OUT=$3 P=com.artezweb.flipclock
 mkdir -p "$OUT"
 sh() { adb shell "$@"; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
@@ -18,6 +19,12 @@ tap() {
 adb logcat -c
 adb install -r "$APK"
 sh input keyevent KEYCODE_WAKEUP
+no_crash() {
+  adb logcat -d -s AndroidRuntime:E | tee "$OUT/crash.txt"
+  ! grep -q $P "$OUT/crash.txt"
+}
+
+if [ "$PART" = ui ]; then
 echo "== настройки"
 sh am start -W -n $P/.SettingsActivity; sleep 3; shot settings
 echo "== без разрешения adb"
@@ -36,6 +43,15 @@ echo "== часы"
 sh am start -W -n $P/.ClockActivity; sleep 6; shot clock
 sh input keyevent KEYCODE_DPAD_CENTER; sleep 1; shot clock-button
 sh input keyevent KEYCODE_BACK; sleep 1
+no_crash
+exit
+fi
+
+sh pm grant $P android.permission.WRITE_SECURE_SETTINGS
+sh settings put secure screensaver_enabled 1
+sh settings put secure screensaver_activate_on_sleep 1
+sh settings put secure screensaver_components $P/.FlipDream
+sh settings put system screen_off_timeout 300000
 echo "== простой 5 минут"
 sh svc power stayon false
 sh input keyevent KEYCODE_HOME
@@ -46,7 +62,6 @@ for i in $(seq 1 24); do
 done
 shot dream
 cat "$OUT/dreams.txt"
-adb logcat -d -s AndroidRuntime:E | tee "$OUT/crash.txt"
-! grep -q $P "$OUT/crash.txt"
+no_crash
 grep -q Dreaming "$OUT/wake.txt"
 grep -q "$P" "$OUT/dreams.txt"
