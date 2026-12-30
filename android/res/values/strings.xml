@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FlipClock</string>
+    <string name="settings">Настройки</string>
+    <string name="format">Формат времени</string>
+    <string name="format_24">24-часовой</string>
+    <string name="format_12">12-часовой (AM/PM)</string>
+    <string name="seconds">Секунды</string>
+    <string-array name="seconds_styles">
+        <item>нет</item>
+        <item>маленькая плитка</item>
+        <item>в углу, как AM/PM</item>
+        <item>полоса под часами</item>
+    </string-array>
+    <string name="background">Фон экрана</string>
+    <string name="tiles">Плитки</string>
+    <string name="digits">Цифры</string>
+    <string name="padding">Поля плитки</string>
+    <string name="size">Размер часов</string>
+    <string name="font">Шрифт</string>
+    <string name="font_system">Системный жирный</string>
+    <string name="font_custom">Свой: %1$s</string>
+    <string name="font_custom_none">Свой шрифт (файл)…</string>
+    <string name="font_pick">Другой шрифт (.ttf, .otf)…</string>
+    <string name="font_bad">Этот файл не подошёл: нужен шрифт .ttf или .otf с цифрами</string>
+    <string name="stack">Вертикальный экран: минуты под часами</string>
+    <string name="shift">Защита экрана от выгорания (часы чуть сдвигаются раз в минуту)</string>
+    <string name="show_clock">Показать часы</string>
+    <string name="idle">Включать после простоя</string>
+    <string name="idle_minutes">%1$d мин</string>
+    <string name="idle_allow">Разрешите приложению FlipClock менять системные настройки и выберите время ещё раз</string>
+    <string name="idle_denied">Система не дала изменить время. Задайте его в настройках заставки</string>
+    <string name="dream_set">Сделать FlipClock заставкой</string>
+    <string name="dream_on">✓ FlipClock выбран заставкой</string>
+    <string name="dream_choose">Выберите FlipClock в списке заставок</string>
+    <string name="dream_hint">Если в меню телевизора нет FlipClock или выбора заставки, её нужно один раз включить с компьютера: как это сделать, написано в инструкции.</string>
+    <string name="dream_missing">В меню этого устройства нет выбора заставки. Её можно включить с компьютера по инструкции.</string>
+    <string name="about">FlipClock %1$s · Разработчик: ARTEZ WEB Custom · © 2026</string>
+</resources>

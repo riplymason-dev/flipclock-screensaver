@@ -1,0 +1,37 @@
+name: Android
+on:
+  push:
+    paths: ['android/**', '.github/workflows/android.yml']
+permissions:
+  contents: read
+jobs:
+  tv:
+    # Android TV 10 и 14: как у приставок Dynalink DL-ATV36 и DL-GT36
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 34]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Сборка
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq aapt apksigner zipalign dalvik-exchange
+          ANDROID_JAR=$ANDROID_HOME/platforms/android-34/android.jar android/build.sh
+      - name: Эмулятор Android TV
+        run: |
+          sudo chmod 666 /dev/kvm
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
+          IMG="system-images;android-${{ matrix.api }};android-tv;x86"
+          yes | sdkmanager --install emulator "$IMG" >/dev/null
+          echo no | avdmanager create avd -n tv -k "$IMG" -d tv_1080p
+          nohup emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >emu.log 2>&1 &
+          timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          android/test/smoke.sh android/FlipClock.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.api }}
+          path: shots
