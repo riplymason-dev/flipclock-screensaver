@@ -13,8 +13,6 @@
 #define IDC_VOLUME       1008
 #define IDC_VOLUMEVAL    1009
 #define IDC_SOUNDTEST    1010
-#define IDC_BG           1011
-#define IDC_BGVAL        1012
 #define IDC_CARD         1013
 #define IDC_CARDVAL      1014
 #define IDC_DIGIT        1015
@@ -22,6 +20,13 @@
 #define IDC_FONT         1017
 #define IDC_FONTPICK     1018
 #define IDC_TOPMOST      1019
+#define IDC_RESTTOP      1020
+#define IDC_POPUP        1021
+#define IDC_WORKCOLOR    1022
+#define IDC_WORKHEX      1023
+#define IDC_RESTCOLOR    1024
+#define IDC_RESTHEX      1025
+#define IDC_COLORRESET   1026
 #ifndef IDC_STATIC
 #define IDC_STATIC       -1
 #endif

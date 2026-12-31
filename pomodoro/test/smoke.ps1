@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
+public struct PT { public int X, Y; }
 public struct RC { public int L, T, R, B; }
 public static class W {
   [DllImport("user32", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
@@ -17,6 +18,14 @@ public static class W {
   [DllImport("user32")] public static extern bool SetProcessDPIAware();
   [DllImport("user32")] public static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int c, bool r);
+  [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32")] public static extern IntPtr WindowFromPoint(PT p);
+  [DllImport("user32")] public static extern bool ClientToScreen(IntPtr h, ref PT p);
+  [DllImport("user32")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int c, uint f);
+  [DllImport("user32")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32")] public static extern bool IsWindowEnabled(IntPtr h);
   public static string Title(IntPtr h) { var s = new StringBuilder(99); GetWindowText(h, s, 99); return s.ToString(); }
 }
 '@
@@ -82,6 +91,57 @@ Key 0x1B; $b = Rect $h; Check 'обратно в окно' ("$($a.L) $($a.T) $($
 [void][W]::MoveWindow($h, 60, 50, 100, 100, $true); Start-Sleep -Milliseconds 300; Shot '6-min' $h
 [void][W]::MoveWindow($h, 60, 50, 640, 420, $true); Start-Sleep -Milliseconds 300; Shot '7-wide' $h
 Stop-App; Check 'закрылось' ([W]::FindWindow('FlipPomodoroWnd', [NullString]::Value) -eq 0) ''
+
+# цвета: код в настройках, образцы, окно выбора; старая яркость фона переходит в цвет работы
+function Pixel { $p = New-Object PT; $p.X = 4; $p.Y = 4; [void][W]::ClientToScreen($h, [ref]$p)
+  $b = New-Object Drawing.Bitmap 1, 1; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($p.X, $p.Y, 0, 0, $b.Size)
+  $c = $b.GetPixel(0, 0); $g.Dispose(); $b.Dispose(); '{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B }
+function Open-Settings { Key 0x53; Start-Sleep -Milliseconds 500; [W]::FindWindow('#32770', 'FlipPomodoro — настройки') }
+function Hex($d, $id, $s) { [void][W]::SendText([W]::GetDlgItem($d, $id), 0x0C, 0, $s); Start-Sleep -Milliseconds 300 }
+function Press($d, $id) { [void][W]::PostMessage([W]::GetDlgItem($d, $id), 0xF5, 0, 0); Start-Sleep -Milliseconds 700 }
+Remove-ItemProperty $key WorkColor, BreakColor; Set-ItemProperty $key Background 50
+Start-App; $t = Pixel; Check 'фон из прежней версии' ($t -eq '202020') $t
+Key 0x4E; $t = Pixel; Check 'отдых зелёный' ($t -eq '256B4A') $t; Shot '7-rest' $h; Key 0x4E
+$d = Open-Settings; Hex $d 1023 'ffe9a8'; $t = Pixel; Check 'цвет работы сразу виден' ($t -eq 'FFE9A8') $t; Shot '7-light' $h
+Hex $d 1025 '#2a4'; Hex $d 1023 '12'; $t = Pixel; Check 'недописанный код не меняет цвет' ($t -eq 'FFE9A8') $t
+Check '«во время отдыха» недоступно при «всегда»' (![W]::IsWindowEnabled([W]::GetDlgItem($d, 1020))) ''
+Press $d 1019; Check 'и доступно без «всегда»' ([W]::IsWindowEnabled([W]::GetDlgItem($d, 1020))) ''
+Shot '7-colors' $d
+Press $d 1024; $p = [W]::GetForegroundWindow(); Check 'окно выбора цвета' ($p -ne $d -and $p -ne $h) ([W]::Title($p)); Shot '7-picker' $p
+[void][W]::PostMessage($p, 0x111, 2, 0); Start-Sleep -Milliseconds 400
+Press $d 1; $r = Get-ItemProperty $key
+Check 'настройки сохранены' ($r.WorkColor -eq 0xFFE9A8 -and $r.BreakColor -eq 0x22AA44 -and $r.Topmost -eq 0 -and $r.TopmostOnBreak -eq 1 -and $r.PopUp -eq 1) ('{0:X} {1:X}' -f $r.WorkColor, $r.BreakColor)
+$d = Open-Settings; Press $d 1026; Press $d 2; $t = Pixel; Check '«Отмена» возвращает цвет' ($t -eq 'FFE9A8') $t
+$d = Open-Settings; Press $d 1026; Press $d 1; $t = Pixel; Check 'стандартные цвета' ($t -eq '000000') $t
+Stop-App
+
+# поверх окон: другое окно на весь экран и активно, таймер под ним
+function Visible { $r = Rect $h; $p = New-Object PT; $p.X = ($r.L + $r.R) / 2; $p.Y = ($r.T + $r.B) / 2; [W]::WindowFromPoint($p) -eq $h }
+function Pinned { ([W]::GetWindowLong($h, -20) -band 8) -ne 0 }
+function Cover-App { [void][W]::SetForegroundWindow($cover); [void][W]::SetWindowPos($cover, 0, 0, 0, 0, 0, 3); Start-Sleep -Milliseconds 200 }
+function Wait-Phase($n) { foreach ($i in 1..100) { if (([W]::Title($h) -replace '^\S+ ', '') -eq $n) { break }; Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 700 }
+Set-ItemProperty $key WorkMinutes 4; Set-ItemProperty $key BreakMinutes 4
+Start-App '/fast'
+$cp = Start-Process powershell -PassThru -WindowStyle Hidden '-NoProfile -Command "Add-Type -A System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = ''Cover''; $f.WindowState = ''Maximized''; [void]$f.ShowDialog()"'
+$cover = [IntPtr]::Zero
+foreach ($i in 1..100) { Start-Sleep -Milliseconds 100; $cover = [W]::FindWindow([NullString]::Value, 'Cover'); if ($cover -ne 0) { break } }
+[void][W]::ShowWindow($cover, 3); Start-Sleep -Milliseconds 500; Cover-App
+Check 'в работе таймер под другим окном' (!(Visible) -and !(Pinned)) ([W]::Title([W]::GetForegroundWindow()))
+Key 0x20; Wait-Phase 'Перерыв'
+Check 'отдых: вышел вперёд и закреплён' ((Visible) -and (Pinned)) (Pixel)
+Check 'фокус остался у другого окна' ([W]::GetForegroundWindow() -eq $cover) ([W]::Title([W]::GetForegroundWindow()))
+Cover-App; Check 'в отдыхе не закрывается' (Visible) ''
+Key 0x54; Cover-App; Check 'кнопка открепляет на этот перерыв' (!(Visible)) ''
+Wait-Phase 'Работа'; Check 'работа: вышел вперёд, но не закреплён' ((Visible) -and !(Pinned)) (Pixel)
+Cover-App; Check 'в работе закрывается другим окном' (!(Visible)) ''
+[void][W]::ShowWindow($h, 7); Start-Sleep -Milliseconds 200; $a = [W]::IsIconic($h)
+Wait-Phase 'Перерыв'; Check 'разворачивается из свёрнутого' ($a -and (Visible) -and (Pinned) -and [W]::GetForegroundWindow() -eq $cover) (Pixel)
+Stop-App
+Set-ItemProperty $key TopmostOnBreak 0; Set-ItemProperty $key PopUp 0
+Start-App '/fast'; Cover-App; Key 0x20; Wait-Phase 'Перерыв'
+Check 'с выключенными опциями остаётся сзади' (!(Visible) -and !(Pinned)) ''
+Stop-App; Stop-Process $cp -ErrorAction Ignore
+Set-ItemProperty $key Topmost 1; Set-ItemProperty $key TopmostOnBreak 1; Set-ItemProperty $key PopUp 1
 
 # полный круг в ускоренном режиме: 3/2/4 «минуты» = секунды
 Set-ItemProperty $key WorkMinutes 3; Set-ItemProperty $key BreakMinutes 2; Set-ItemProperty $key LongBreakMinutes 4

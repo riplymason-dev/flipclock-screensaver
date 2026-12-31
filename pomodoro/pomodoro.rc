@@ -9,8 +9,8 @@ IDR_FONT_BARLOW RCDATA "../src/barlow.ttf"
 1 RT_MANIFEST "pomodoro.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,1,0,0
-PRODUCTVERSION 1,1,0,0
+FILEVERSION 1,2,0,0
+PRODUCTVERSION 1,2,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -22,7 +22,7 @@ BEGIN
       VALUE "FileDescription", "FlipPomodoro — помодоро-таймер для Windows"
       VALUE "LegalCopyright", "© 2026 ARTEZ WEB Custom"
       VALUE "InternalName", "FlipPomodoro"
-      VALUE "FileVersion", "1.1.0"
+      VALUE "FileVersion", "1.2.0"
       VALUE "ProductName", "FlipPomodoro"
       VALUE "OriginalFilename", "FlipPomodoro.exe"
     END
@@ -33,7 +33,7 @@ BEGIN
   END
 END
 
-IDD_SETTINGS DIALOGEX 0, 0, 290, 262
+IDD_SETTINGS DIALOGEX 0, 0, 290, 292
 STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "FlipPomodoro — настройки"
 FONT 9, "Segoe UI", 400, 0, 0x1
@@ -56,23 +56,31 @@ BEGIN
     LTEXT           "", IDC_VOLUMEVAL, 184, 74, 28, 9
     PUSHBUTTON      "Проверить", IDC_SOUNDTEST, 214, 71, 56, 14, WS_TABSTOP
 
-    GROUPBOX        "Вид", IDC_STATIC, 10, 96, 270, 108
-    LTEXT           "Фон:", IDC_STATIC, 20, 111, 50, 9
-    CONTROL         "", IDC_BG, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 70, 108, 170, 15
-    LTEXT           "", IDC_BGVAL, 244, 111, 30, 9
-    LTEXT           "Плитки:", IDC_STATIC, 20, 129, 50, 9
-    CONTROL         "", IDC_CARD, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 70, 126, 170, 15
-    LTEXT           "", IDC_CARDVAL, 244, 129, 30, 9
-    LTEXT           "Цифры:", IDC_STATIC, 20, 147, 50, 9
-    CONTROL         "", IDC_DIGIT, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 70, 144, 170, 15
-    LTEXT           "", IDC_DIGITVAL, 244, 147, 30, 9
-    LTEXT           "Шрифт:", IDC_STATIC, 20, 167, 50, 9
-    COMBOBOX        IDC_FONT, 72, 165, 126, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON      "Другой шрифт…", IDC_FONTPICK, 202, 164, 68, 14, WS_TABSTOP
-    AUTOCHECKBOX    "Держать поверх других окон", IDC_TOPMOST, 20, 187, 200, 10, WS_TABSTOP
+    GROUPBOX        "Вид", IDC_STATIC, 10, 96, 270, 113
+    LTEXT           "Цвет работы:", IDC_STATIC, 20, 112, 50, 9
+    PUSHBUTTON      "Цвет работы", IDC_WORKCOLOR, 72, 108, 60, 16, BS_OWNERDRAW | WS_TABSTOP
+    EDITTEXT        IDC_WORKHEX, 138, 110, 48, 12, ES_UPPERCASE | ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Цвет отдыха:", IDC_STATIC, 20, 132, 50, 9
+    PUSHBUTTON      "Цвет отдыха", IDC_RESTCOLOR, 72, 128, 60, 16, BS_OWNERDRAW | WS_TABSTOP
+    EDITTEXT        IDC_RESTHEX, 138, 130, 48, 12, ES_UPPERCASE | ES_AUTOHSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Стандартные", IDC_COLORRESET, 202, 129, 68, 14, WS_TABSTOP
+    LTEXT           "Плитки:", IDC_STATIC, 20, 152, 50, 9
+    CONTROL         "", IDC_CARD, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 70, 149, 170, 15
+    LTEXT           "", IDC_CARDVAL, 244, 152, 30, 9
+    LTEXT           "Цифры:", IDC_STATIC, 20, 170, 50, 9
+    CONTROL         "", IDC_DIGIT, TRACKBAR_CLASS, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 70, 167, 170, 15
+    LTEXT           "", IDC_DIGITVAL, 244, 170, 30, 9
+    LTEXT           "Шрифт:", IDC_STATIC, 20, 190, 50, 9
+    COMBOBOX        IDC_FONT, 72, 188, 126, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Другой шрифт…", IDC_FONTPICK, 202, 187, 68, 14, WS_TABSTOP
 
-    LTEXT           "Пробел: старт и пауза. N: следующий этап. R: этап заново. F11: на весь экран.", IDC_STATIC, 10, 211, 270, 9
-    LTEXT           "FlipPomodoro 1.1  ·  ARTEZ WEB Custom  ·  © 2026", IDC_STATIC, 10, 224, 270, 9, WS_DISABLED
-    DEFPUSHBUTTON   "OK", IDOK, 170, 241, 52, 14
-    PUSHBUTTON      "Отмена", IDCANCEL, 228, 241, 52, 14
+    GROUPBOX        "Поверх других окон", IDC_STATIC, 10, 213, 270, 40
+    AUTOCHECKBOX    "Держать всегда", IDC_TOPMOST, 20, 225, 80, 10, WS_TABSTOP
+    AUTOCHECKBOX    "Держать во время отдыха", IDC_RESTTOP, 110, 225, 160, 10, WS_TABSTOP
+    AUTOCHECKBOX    "Выходить вперёд, когда меняются работа и отдых", IDC_POPUP, 20, 238, 250, 10, WS_TABSTOP
+
+    LTEXT           "Пробел: старт и пауза. N: следующий этап. R: этап заново. F11: на весь экран.", IDC_STATIC, 10, 258, 270, 9
+    LTEXT           "FlipPomodoro 1.2  ·  ARTEZ WEB Custom", IDC_STATIC, 10, 274, 155, 9, WS_DISABLED
+    DEFPUSHBUTTON   "OK", IDOK, 170, 271, 52, 14
+    PUSHBUTTON      "Отмена", IDCANCEL, 228, 271, 52, 14
 END
