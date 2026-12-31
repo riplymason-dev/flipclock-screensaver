@@ -43,6 +43,8 @@
 #define ANIM_MS 450
 #define ROUNDS 4           /* рабочих этапов до длинного перерыва */
 #define SS 4               /* масштаб, в котором строятся контуры цифр */
+#define WORK_COLOR 0x000000
+#define REST_COLOR 0x256B4A
 #define HIDE_UI_MS 3000    /* на весь экран: через сколько прятать кнопки */
 
 #define FONT_HELVETICA 0
@@ -69,7 +71,9 @@ static const wchar_t *PHASE_NAMES[] = { L"Работа", L"Перерыв", L"Д
 
 typedef struct {
     DWORD minutes[3];   /* работа, перерыв, длинный перерыв */
-    DWORD autoNext, volume, topmost;
+    DWORD autoNext, volume;
+    DWORD topmost, restTop, popup; /* поверх окон: всегда; во время отдыха; выйти вперёд при смене этапа */
+    DWORD color[2];     /* фон окна 0xRRGGBB: работа, отдых */
     /* вид — те же названия и смысл, что у заставки */
     DWORD bgLevel, cardLevel, digitLevel, padPct, fontIdx;
     wchar_t customFace[LF_FACESIZE];
@@ -94,6 +98,7 @@ static BOOL g_fast;
 
 /* таймер */
 static int g_phase = PH_WORK, g_done;
+static BOOL g_unpinned;         /* в этот перерыв окно открепили кнопкой */
 static BOOL g_running;
 static ULONGLONG g_deadline;    /* когда этап закончится (если идёт) */
 static LONGLONG g_len, g_left;  /* длина этапа; остаток на паузе, мс */
@@ -134,11 +139,14 @@ typedef struct { const wchar_t *name; DWORD *val; } Item;
 #define TIMER_ITEMS(c) \
     { L"WorkMinutes", &(c)->minutes[PH_WORK] }, { L"BreakMinutes", &(c)->minutes[PH_SHORT] }, \
     { L"LongBreakMinutes", &(c)->minutes[PH_LONG] }, { L"AutoNext", &(c)->autoNext }, \
-    { L"Volume", &(c)->volume }, { L"Topmost", &(c)->topmost }
+    { L"Volume", &(c)->volume }, { L"Topmost", &(c)->topmost }, \
+    { L"TopmostOnBreak", &(c)->restTop }, { L"PopUp", &(c)->popup }, \
+    { L"WorkColor", &(c)->color[0] }, { L"BreakColor", &(c)->color[1] }
 #define COUNT(a) (int)(sizeof(a) / sizeof((a)[0]))
 
 static void LoadConfig(Config *c) {
     *c = (Config){ .minutes = { 25, 5, 15 }, .autoNext = 1, .volume = 60, .topmost = 1,
+                   .restTop = 1, .popup = 1, .color = { CLR_INVALID, REST_COLOR },
                    .bgLevel = 0, .cardLevel = 30, .digitLevel = 94, .padPct = 30,
                    .fontIdx = FONT_ROBOTO, .customWeight = FW_BOLD };
     Item look[] = { LOOK_ITEMS(c) }, timer[] = { TIMER_ITEMS(c) };
@@ -158,7 +166,12 @@ static void LoadConfig(Config *c) {
     c->volume = Clamp(c->volume, 0, 100);
     c->autoNext = !!c->autoNext;
     c->topmost = !!c->topmost;
+    c->restTop = !!c->restTop;
+    c->popup = !!c->popup;
     c->bgLevel = Clamp(c->bgLevel, 0, 100);
+    /* до версии 1.2 и в заставке фон задаётся яркостью серого */
+    if (c->color[0] == CLR_INVALID) c->color[0] = c->bgLevel * 64 / 100 * 0x010101;
+    for (int i = 0; i < 2; i++) c->color[i] &= 0xFFFFFF;
     c->cardLevel = Clamp(c->cardLevel, 0, 100);
     c->digitLevel = Clamp(c->digitLevel, 20, 100);
     c->padPct = Clamp(c->padPct, 0, 100);
@@ -247,11 +260,39 @@ static void MeasureInk(HDC dc, int *top, int *bottom, int *width) {
 
 /* ---------------------------------------------------------------- colors */
 
-static COLORREF Gray(int g) { return RGB(g, g, g); }
-static int BgG(void) { return (int)g_cfg.bgLevel * 64 / 100; }
-static int CardG(void) { return (int)g_cfg.cardLevel * 80 / 100; }
-static int DigitG(void) { return (int)g_cfg.digitLevel * 255 / 100; }
-static ARGB Argb(int g) { return 0xFF000000u | (ARGB)(g * 0x010101); }
+/* Все цвета — 0xRRGGBB. Фон выбирает пользователь, остальное подстраивается под него. */
+static COLORREF Ref(DWORD c) { return RGB(c >> 16 & 255, c >> 8 & 255, c & 255); }
+static DWORD Unref(COLORREF c) { return (DWORD)GetRValue(c) << 16 | GetGValue(c) << 8 | GetBValue(c); }
+static ARGB Argb(DWORD c) { return 0xFF000000u | c; }
+static DWORD Bg(void) { return g_cfg.color[g_phase != PH_WORK]; }
+
+static BOOL IsLight(DWORD c) {
+    double r = (c >> 16 & 255) / 255.0, g = (c >> 8 & 255) / 255.0, b = (c & 255) / 255.0;
+    return 0.2126 * pow(r, 2.2) + 0.7152 * pow(g, 2.2) + 0.0722 * pow(b, 2.2) > 0.3;
+}
+
+/* Цвет поверх фона: a = 0 — сам фон, 255 — белый (на светлом фоне чёрный). */
+static DWORD Ink(int a) {
+    DWORD bg = Bg(), out = 0;
+    int to = IsLight(bg) ? 0 : 255;
+    for (int sh = 0; sh < 24; sh += 8) {
+        int v = bg >> sh & 255;
+        out |= (DWORD)(v + (to - v) * a / 255) << sh;
+    }
+    return out;
+}
+
+/* Плитка тёмная при любом фоне, чтобы цифры читались; от фона берёт только оттенок. */
+static DWORD CardColor(DWORD bg) {
+    int base = (int)g_cfg.cardLevel * 80 / 100;
+    int lo = min(bg & 255, min(bg >> 8 & 255, bg >> 16 & 255));
+    DWORD out = 0;
+    for (int sh = 0; sh < 24; sh += 8) out |= (DWORD)min(255, base + ((int)(bg >> sh & 255) - lo) * 3 / 10) << sh;
+    return out;
+}
+
+static DWORD DigitColor(void) { return g_cfg.digitLevel * 255 / 100 * 0x010101; }
+static DWORD MarkColor(void) { return IsLight(Bg()) ? Ink(230) : DigitColor(); } /* полоса и точки */
 
 /* ---------------------------------------------------------------- timer */
 
@@ -280,9 +321,14 @@ static void ToggleRun(void) {
     KeepAwake();
 }
 
+static BOOL OnTop(void) {
+    return g_cfg.topmost || (g_cfg.restTop && g_phase != PH_WORK && !g_unpinned);
+}
+
 /* completed — этап досчитан до конца, иначе пропущен кнопкой «Далее» */
 static void NextPhase(BOOL completed) {
     BOOL run = completed ? g_cfg.autoNext != 0 : g_running;
+    g_unpinned = FALSE;
     if (g_phase == PH_WORK) {
         if (completed) g_done++;
         SetPhase(g_done >= ROUNDS ? PH_LONG : PH_SHORT, run);
@@ -424,7 +470,7 @@ static GpGraphics *Gfx(HDC dc) {
     return g;
 }
 
-static void FillRound(GpGraphics *g, float x, float y, float w, float h, float r, int gray) {
+static void FillRound(GpGraphics *g, float x, float y, float w, float h, float r, DWORD color) {
     GpPath *p; GpSolidFill *b;
     float d = 2 * min(r, min(w, h) / 2);
     if (d <= 0) return;
@@ -434,7 +480,7 @@ static void FillRound(GpGraphics *g, float x, float y, float w, float h, float r
     GdipAddPathArc(p, x + w - d, y + h - d, d, d, 0, 90);
     GdipAddPathArc(p, x, y + h - d, d, d, 90, 90);
     GdipClosePathFigure(p);
-    GdipCreateSolidFill(Argb(gray), &b);
+    GdipCreateSolidFill(Argb(color), &b);
     GdipFillPath(g, (GpBrush *)b, p);
     GdipDeleteBrush((GpBrush *)b);
     GdipDeletePath(p);
@@ -467,7 +513,7 @@ static void FillDigits(GpGraphics *g, HDC dc, const wchar_t *text) {
         for (int i = 0; i < n; i++) gp[i].X += g_tileW / 2.0f - (mn + mx) / 2;
         GpPath *p = NULL; GpSolidFill *b = NULL;
         if (GdipCreatePath2(gp, ty, n, FillModeWinding, &p) == Ok) {
-            GdipCreateSolidFill(Argb(DigitG()), &b);
+            GdipCreateSolidFill(Argb(DigitColor()), &b);
             GdipFillPath(g, (GpBrush *)b, p);
             GdipDeleteBrush((GpBrush *)b);
             GdipDeletePath(p);
@@ -480,14 +526,14 @@ static void RenderCard(Card *c) {
     HDC dc = c->dc[c->ci];
     GpGraphics *g = Gfx(dc);
     if (!g) return;
-    GdipGraphicsClear(g, Argb(BgG()));
-    if (CardG() != BgG()) FillRound(g, 0, 0, (float)g_tileW, (float)g_tileH, g_tileW / 16.0f, CardG());
+    GdipGraphicsClear(g, Argb(Bg()));
+    if (CardColor(Bg()) != Bg()) FillRound(g, 0, 0, (float)g_tileW, (float)g_tileH, g_tileW / 16.0f, CardColor(Bg()));
     FillDigits(g, dc, c->cur);
     GdipDeleteGraphics(g);
 }
 
-static void FillGray(HDC dc, const RECT *r, int gray) {
-    SetDCBrushColor(dc, Gray(gray));
+static void FillColor(HDC dc, const RECT *r, DWORD color) {
+    SetDCBrushColor(dc, Ref(color));
     FillRect(dc, r, GetStockObject(DC_BRUSH));
 }
 
@@ -509,7 +555,7 @@ static void DrawCard(HDC dc, Card *c) {
     }
     int th = max(H / 110, 1);
     RECT r = { x, y + half - th / 2, x + W, y + half - th / 2 + th };
-    FillGray(dc, &r, BgG());
+    FillColor(dc, &r, Bg());
 }
 
 static int BarPx(void) {
@@ -517,32 +563,31 @@ static int BarPx(void) {
     return (int)((g_rcBar.right - g_rcBar.left) * f * 4); /* в четвертях пикселя */
 }
 
-static void Text(HDC dc, HFONT f, const wchar_t *s, RECT r, int gray, UINT align) {
+static void Text(HDC dc, HFONT f, const wchar_t *s, RECT r, DWORD color, UINT align) {
     HFONT o = SelectObject(dc, f);
-    SetTextColor(dc, Gray(gray));
+    SetTextColor(dc, Ref(color));
     DrawTextW(dc, s, -1, &r, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, o);
 }
 
 static void DrawButtons(HDC dc, GpGraphics *g) {
     const wchar_t *icon[BT_COUNT] = { L"\xE72C", g_running ? L"\xE769" : L"\xE768", L"\xE893",
-        g_cfg.topmost ? L"\xE77A" : L"\xE718", g_full ? L"\xE73F" : L"\xE740", L"\xE713" };
-    int bg = BgG();
+        OnTop() ? L"\xE77A" : L"\xE718", g_full ? L"\xE73F" : L"\xE740", L"\xE713" };
     for (int i = 0; i < BT_COUNT; i++) {
         RECT r = g_btn[i];
         BOOL hot = i == g_hot, down = hot && i == g_down;
-        BOOL on = i == BT_PIN && g_cfg.topmost;
+        BOOL on = i == BT_PIN && OnTop();
         int back = i == BT_START ? (down ? 190 : hot ? 255 : 230)
-                 : bg + (down ? 62 : hot ? 48 : i < BT_PIN ? 30 : on ? 34 : 0);
-        if (back != bg)
+                 : down ? 62 : hot ? 48 : i < BT_PIN ? 30 : on ? 34 : 0;
+        if (back)
             FillRound(g, (float)r.left, (float)r.top, (float)(r.right - r.left), (float)(r.bottom - r.top),
-                      (float)(6 * g_ui), back);
+                      (float)(6 * g_ui), Ink(back));
     }
     GdipFlush(g, FlushIntentionSync);
     SetTextAlign(dc, TA_LEFT);
     SetBkMode(dc, TRANSPARENT);
     for (int i = 0; i < BT_COUNT; i++)
-        if (i != BT_START) Text(dc, g_fIcon, icon[i], g_btn[i], i == g_hot ? 255 : 200, DT_CENTER);
+        if (i != BT_START) Text(dc, g_fIcon, icon[i], g_btn[i], Ink(i == g_hot ? 255 : 200), DT_CENTER);
 
     const wchar_t *cap = g_running ? L"Пауза" : g_left < g_len ? L"Дальше" : L"Старт";
     SIZE sz;
@@ -550,11 +595,12 @@ static void DrawButtons(HDC dc, GpGraphics *g) {
     GetTextExtentPoint32W(dc, cap, (int)wcslen(cap), &sz);
     SelectObject(dc, o);
     RECT r = g_btn[BT_START];
+    DWORD capColor = IsLight(Bg()) ? 0xFFFFFF : 0;
     int ic = (int)(22 * g_ui);
     r.left += (r.right - r.left - ic - sz.cx) / 2;
-    Text(dc, g_fIcon, icon[BT_START], r, 0, DT_LEFT);
+    Text(dc, g_fIcon, icon[BT_START], r, capColor, DT_LEFT);
     r.left += ic;
-    Text(dc, g_fBold, cap, r, 0, DT_LEFT);
+    Text(dc, g_fBold, cap, r, capColor, DT_LEFT);
 }
 
 static void Paint(void) {
@@ -562,8 +608,7 @@ static void Paint(void) {
     HDC wdc = BeginPaint(g_wnd, &ps), dc = g_back;
     if (!dc) { EndPaint(g_wnd, &ps); return; }
     RECT all = { 0, 0, g_cw, g_ch };
-    int bg = BgG();
-    FillGray(dc, &all, bg);
+    FillColor(dc, &all, Bg());
     SetStretchBltMode(dc, HALFTONE);
     SetBrushOrgEx(dc, 0, 0, NULL);
     for (int i = 0; i < 2; i++) DrawCard(dc, &g_cards[i]);
@@ -573,18 +618,18 @@ static void Paint(void) {
         float x = (float)g_rcBar.left, y = (float)g_rcBar.top;
         float w = (float)(g_rcBar.right - g_rcBar.left), h = (float)(g_rcBar.bottom - g_rcBar.top);
         g_barDrawn = BarPx();
-        FillRound(g, x, y, w, h, h / 2, bg + 38);
-        if (g_barDrawn / 4.0f >= h) FillRound(g, x, y, g_barDrawn / 4.0f, h, h / 2, DigitG());
+        FillRound(g, x, y, w, h, h / 2, Ink(38));
+        if (g_barDrawn / 4.0f >= h) FillRound(g, x, y, g_barDrawn / 4.0f, h, h / 2, MarkColor());
         float d = (float)(8 * g_ui), step = d * 2;
         float dx = g_cw / 2.0f - (step * (ROUNDS - 1) + d) / 2;
         for (int i = 0; i < ROUNDS; i++)
-            FillRound(g, dx + i * step, g_dotsY - d / 2, d, d, d, i < g_done ? DigitG() : bg + 50);
+            FillRound(g, dx + i * step, g_dotsY - d / 2, d, d, d, i < g_done ? MarkColor() : Ink(50));
         if (!g_uiHidden) DrawButtons(dc, g);
         GdipDeleteGraphics(g);
     }
     SetTextAlign(dc, TA_LEFT);
     SetBkMode(dc, TRANSPARENT);
-    Text(dc, g_fText, PHASE_NAMES[g_phase], g_rcLabel, 205, DT_CENTER);
+    Text(dc, g_fText, PHASE_NAMES[g_phase], g_rcLabel, Ink(205), DT_CENTER);
     BitBlt(wdc, 0, 0, g_cw, g_ch, dc, 0, 0, SRCCOPY);
     EndPaint(g_wnd, &ps);
 }
@@ -617,15 +662,48 @@ static void Refresh(BOOL force) {
 
 static void Relayout(void) { DoLayout(); Refresh(TRUE); }
 
+/* ---------------------------------------------------------------- window look */
+
+static void ApplyChrome(void) {
+    BOOL dark = !IsLight(Bg());
+    COLORREF bg = Ref(Bg()), text = Ref(Ink(200));
+    DwmSetWindowAttribute(g_wnd, 20 /* тёмный заголовок */, &dark, sizeof(dark));
+    DwmSetWindowAttribute(g_wnd, 35 /* цвет заголовка, Windows 11 */, &bg, sizeof(bg));
+    DwmSetWindowAttribute(g_wnd, 36 /* цвет текста заголовка */, &text, sizeof(text));
+}
+
+static void SetZ(HWND after) {
+    SetWindowPos(g_wnd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+static void ApplyTopmost(void) { SetZ(OnTop() ? HWND_TOPMOST : HWND_NOTOPMOST); }
+
+/* Выходит вперёд, но не забирает клавиатуру: человек может в этот момент печатать.
+   Если окно не закреплено, его потом закроет любое другое, на которое щёлкнут. */
+static void PopUp(void) {
+    if (IsIconic(g_wnd)) ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
+    SetZ(HWND_TOPMOST);
+    ApplyTopmost();
+}
+
+/* После смены этапа: новый цвет, закрепление, новое время. */
+static void ShowPhase(void) {
+    ApplyChrome();
+    ApplyTopmost();
+    for (int i = 0; i < 2 && g_back; i++) if (g_cards[i].cur[0]) RenderCard(&g_cards[i]);
+    Refresh(TRUE);
+}
+
 static void OnTimer(void) {
     if (g_running && Left() == 0) {
         PlayChime(g_phase == PH_WORK, g_cfg.volume);
         NextPhase(TRUE);
+        ShowPhase();
+        if (g_cfg.popup) PopUp();
         if (GetForegroundWindow() != g_wnd) {
             FLASHWINFO f = { sizeof(f), g_wnd, FLASHW_ALL | FLASHW_TIMERNOFG, 0, 0 };
             FlashWindowEx(&f);
         }
-        Refresh(TRUE);
     } else Refresh(FALSE);
     if (g_full && !g_uiHidden && !g_inDialog && GetTickCount64() - g_lastMouse > HIDE_UI_MS) {
         g_uiHidden = TRUE;
@@ -633,20 +711,6 @@ static void OnTimer(void) {
         SetCursor(NULL);
         InvalidateRect(g_wnd, NULL, FALSE);
     }
-}
-
-/* ---------------------------------------------------------------- window look */
-
-static void ApplyChrome(void) {
-    BOOL dark = TRUE;
-    COLORREF bg = Gray(BgG()), text = Gray(150);
-    DwmSetWindowAttribute(g_wnd, 20 /* тёмный заголовок */, &dark, sizeof(dark));
-    DwmSetWindowAttribute(g_wnd, 35 /* цвет заголовка, Windows 11 */, &bg, sizeof(bg));
-    DwmSetWindowAttribute(g_wnd, 36 /* цвет текста заголовка */, &text, sizeof(text));
-}
-
-static void ApplyTopmost(void) {
-    SetWindowPos(g_wnd, g_cfg.topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 static void ToggleFull(void) {
@@ -675,7 +739,7 @@ static void ToggleFull(void) {
 /* ---------------------------------------------------------------- settings */
 
 static const struct { int id, val; DWORD *cfg; int lo; } SLIDERS[] = {
-    { IDC_VOLUME, IDC_VOLUMEVAL, &g_cfg.volume, 0 }, { IDC_BG, IDC_BGVAL, &g_cfg.bgLevel, 0 },
+    { IDC_VOLUME, IDC_VOLUMEVAL, &g_cfg.volume, 0 },
     { IDC_CARD, IDC_CARDVAL, &g_cfg.cardLevel, 0 }, { IDC_DIGIT, IDC_DIGITVAL, &g_cfg.digitLevel, 20 },
 };
 static const int MIN_EDITS[] = { IDC_WORK, IDC_SHORT, IDC_LONG };
@@ -715,6 +779,69 @@ static void PickFont(HWND d) {
     Relayout();
 }
 
+static const struct { int button, edit; DWORD def; } COLORS[] = {
+    { IDC_WORKCOLOR, IDC_WORKHEX, WORK_COLOR }, { IDC_RESTCOLOR, IDC_RESTHEX, REST_COLOR },
+};
+
+/* Код цвета: «#256B4A», «256B4A» или короткий «#2A4». */
+static BOOL ParseHex(const wchar_t *s, DWORD *out) {
+    DWORD v = 0;
+    int n = 0;
+    while (*s == L' ') s++;
+    if (*s == L'#') s++;
+    for (; iswxdigit(*s); s++, n++) {
+        if (n == 6) return FALSE;
+        v = v << 4 | (DWORD)(*s <= L'9' ? *s - L'0' : (*s | 32) - L'a' + 10);
+    }
+    while (*s == L' ') s++;
+    if (*s || (n != 3 && n != 6)) return FALSE;
+    *out = n == 6 ? v : (v >> 8 & 15) * 0x110000 | (v >> 4 & 15) * 0x1100 | (v & 15) * 0x11;
+    return TRUE;
+}
+
+static void ColorChanged(HWND d, int i) {
+    InvalidateRect(GetDlgItem(d, COLORS[i].button), NULL, FALSE);
+    ApplyChrome();
+    Relayout();
+}
+
+static void ShowHex(HWND d, int i) {
+    wchar_t s[16];
+    swprintf(s, 16, L"#%06lX", g_cfg.color[i]);
+    SetDlgItemTextW(d, COLORS[i].edit, s);
+}
+
+static void PickColor(HWND d, int i) {
+    /* готовые спокойные цвета в ячейках окна выбора */
+    static COLORREF own[16] = {
+        RGB(0x25,0x6B,0x4A), RGB(0x3B,0x7A,0x57), RGB(0x4E,0x7A,0x3A), RGB(0x1F,0x6F,0x6B),
+        RGB(0x24,0x5E,0x86), RGB(0x3D,0x4F,0x8A), RGB(0x5E,0x46,0x85), RGB(0x86,0x45,0x5E),
+        RGB(0x14,0x33,0x26), RGB(0x10,0x2A,0x2C), RGB(0x14,0x24,0x38), RGB(0x24,0x1C,0x36),
+        RGB(0x35,0x1A,0x1A), RGB(0x33,0x28,0x18), RGB(0x1E,0x1E,0x1E), RGB(0x00,0x00,0x00) };
+    CHOOSECOLORW cc = { .lStructSize = sizeof(cc), .hwndOwner = d, .rgbResult = Ref(g_cfg.color[i]),
+                        .lpCustColors = own, .Flags = CC_RGBINIT | CC_FULLOPEN };
+    if (!ChooseColorW(&cc)) return;
+    g_cfg.color[i] = Unref(cc.rgbResult);
+    ShowHex(d, i);
+    ColorChanged(d, i);
+}
+
+/* Кнопка-образец: фон этапа, на нём плитка с цифрами. */
+static void DrawSwatch(const DRAWITEMSTRUCT *di, int i) {
+    RECT r = di->rcItem, t;
+    FrameRect(di->hDC, &r, GetSysColorBrush(COLOR_BTNSHADOW));
+    InflateRect(&r, -1, -1);
+    FillColor(di->hDC, &r, g_cfg.color[i]);
+    int h = r.bottom - r.top, w = h * 3 / 2, m = max(h / 8, 1), x = (r.left + r.right - w) / 2;
+    SetRect(&t, x, r.top + m, x + w, r.bottom - m);
+    FillColor(di->hDC, &t, CardColor(g_cfg.color[i]));
+    wchar_t s[16];
+    swprintf(s, 16, L"%02lu", g_cfg.minutes[i ? PH_SHORT : PH_WORK]);
+    SetBkMode(di->hDC, TRANSPARENT);
+    Text(di->hDC, (HFONT)SendMessageW(di->hwndItem, WM_GETFONT, 0, 0), s, t, DigitColor(), DT_CENTER);
+    if (di->itemState & ODS_FOCUS && !(di->itemState & ODS_NOFOCUSRECT)) DrawFocusRect(di->hDC, &r);
+}
+
 static INT_PTR CALLBACK SettingsProc(HWND d, UINT msg, WPARAM wp, LPARAM lp) {
     static Config before;
     switch (msg) {
@@ -734,7 +861,17 @@ static INT_PTR CALLBACK SettingsProc(HWND d, UINT msg, WPARAM wp, LPARAM lp) {
         }
         CheckDlgButton(d, IDC_AUTONEXT, g_cfg.autoNext);
         CheckDlgButton(d, IDC_TOPMOST, g_cfg.topmost);
+        CheckDlgButton(d, IDC_RESTTOP, g_cfg.restTop);
+        CheckDlgButton(d, IDC_POPUP, g_cfg.popup);
+        EnableWindow(GetDlgItem(d, IDC_RESTTOP), !g_cfg.topmost); /* «всегда» уже включает отдых */
+        for (int i = 0; i < 2; i++) {
+            SendDlgItemMessageW(d, COLORS[i].edit, EM_LIMITTEXT, 9, 0);
+            ShowHex(d, i);
+        }
         FillFonts(d);
+        return TRUE;
+    case WM_DRAWITEM:
+        for (int i = 0; i < 2; i++) if ((int)wp == COLORS[i].button) DrawSwatch((const DRAWITEMSTRUCT *)lp, i);
         return TRUE;
     case WM_HSCROLL:
         for (int i = 0; i < COUNT(SLIDERS); i++) {
@@ -743,13 +880,33 @@ static INT_PTR CALLBACK SettingsProc(HWND d, UINT msg, WPARAM wp, LPARAM lp) {
             if (v == *SLIDERS[i].cfg) break;
             *SLIDERS[i].cfg = v;
             SliderText(d, i);
-            if (SLIDERS[i].id != IDC_VOLUME) { ApplyChrome(); Relayout(); } /* сразу видно в окне таймера */
+            if (SLIDERS[i].id == IDC_VOLUME) continue;
+            for (int j = 0; j < 2; j++) InvalidateRect(GetDlgItem(d, COLORS[j].button), NULL, FALSE);
+            Relayout(); /* сразу видно в окне таймера */
         }
         return TRUE;
     case WM_COMMAND:
         switch (LOWORD(wp)) {
         case IDC_SOUNDTEST: PlayChime(TRUE, g_cfg.volume); return TRUE;
         case IDC_FONTPICK: PickFont(d); return TRUE;
+        case IDC_WORKCOLOR: PickColor(d, 0); return TRUE;
+        case IDC_RESTCOLOR: PickColor(d, 1); return TRUE;
+        case IDC_COLORRESET:
+            for (int i = 0; i < 2; i++) { g_cfg.color[i] = COLORS[i].def; ShowHex(d, i); ColorChanged(d, i); }
+            return TRUE;
+        case IDC_WORKHEX: case IDC_RESTHEX: {
+            int i = LOWORD(wp) == IDC_RESTHEX;
+            wchar_t s[16];
+            DWORD v;
+            if (HIWORD(wp) == EN_KILLFOCUS) ShowHex(d, i); /* недописанный код заменяется действующим */
+            if (HIWORD(wp) != EN_CHANGE) return TRUE;
+            GetDlgItemTextW(d, COLORS[i].edit, s, 16);
+            if (ParseHex(s, &v) && v != g_cfg.color[i]) { g_cfg.color[i] = v; ColorChanged(d, i); }
+            return TRUE;
+        }
+        case IDC_TOPMOST:
+            EnableWindow(GetDlgItem(d, IDC_RESTTOP), IsDlgButtonChecked(d, IDC_TOPMOST) != BST_CHECKED);
+            return TRUE;
         case IDC_FONT:
             if (HIWORD(wp) == CBN_SELCHANGE) {
                 LRESULT n = SendMessageW((HWND)lp, CB_GETCURSEL, 0, 0);
@@ -765,6 +922,9 @@ static INT_PTR CALLBACK SettingsProc(HWND d, UINT msg, WPARAM wp, LPARAM lp) {
             }
             g_cfg.autoNext = IsDlgButtonChecked(d, IDC_AUTONEXT) == BST_CHECKED;
             g_cfg.topmost = IsDlgButtonChecked(d, IDC_TOPMOST) == BST_CHECKED;
+            g_cfg.restTop = IsDlgButtonChecked(d, IDC_RESTTOP) == BST_CHECKED;
+            g_cfg.popup = IsDlgButtonChecked(d, IDC_POPUP) == BST_CHECKED;
+            g_unpinned = FALSE;
             SaveConfig(&g_cfg);
             /* уже начатый этап досчитывает своё время */
             if (!g_running && g_left == g_len) SetPhase(g_phase, FALSE);
@@ -796,8 +956,12 @@ static void Do(int b) {
     switch (b) {
     case BT_RESET: SetPhase(g_phase, FALSE); break;
     case BT_START: ToggleRun(); break;
-    case BT_NEXT: NextPhase(FALSE); break;
-    case BT_PIN: g_cfg.topmost = !g_cfg.topmost; ApplyTopmost(); SaveConfig(&g_cfg); break;
+    case BT_NEXT: NextPhase(FALSE); ShowPhase(); break;
+    case BT_PIN:
+        if (OnTop()) { g_cfg.topmost = FALSE; g_unpinned = TRUE; } else g_cfg.topmost = TRUE;
+        ApplyTopmost();
+        SaveConfig(&g_cfg);
+        break;
     case BT_FULL: ToggleFull(); break;
     case BT_SETTINGS: OpenSettings(); break;
     }
@@ -816,7 +980,7 @@ static void ShowMenu(POINT p) {
     AppendMenuW(m, 0, BT_NEXT + 1, L"Следующий этап\tN");
     AppendMenuW(m, 0, BT_RESET + 1, L"Начать этап заново\tR");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, g_cfg.topmost ? MF_CHECKED : 0, BT_PIN + 1, L"Поверх других окон\tT");
+    AppendMenuW(m, OnTop() ? MF_CHECKED : 0, BT_PIN + 1, L"Поверх других окон\tT");
     AppendMenuW(m, g_full ? MF_CHECKED : 0, BT_FULL + 1, L"На весь экран\tF11");
     AppendMenuW(m, 0, BT_SETTINGS + 1, L"Настройки…\tS");
     int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, g_wnd, NULL);
@@ -1029,7 +1193,7 @@ static BOOL Install(const wchar_t *self, const wchar_t *exe) {
     if (RegCreateKeyExW(HKEY_CURRENT_USER, REG_UNINST, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
         DWORD one = 1;
         SetStr(k, L"DisplayName", APP_NAME);
-        SetStr(k, L"DisplayVersion", L"1.1.0");
+        SetStr(k, L"DisplayVersion", L"1.2.0");
         SetStr(k, L"Publisher", L"ARTEZ WEB Custom");
         SetStr(k, L"DisplayIcon", exe);
         SetStr(k, L"InstallLocation", dir);
