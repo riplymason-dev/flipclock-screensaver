@@ -9,8 +9,8 @@ IDR_FONT_BARLOW RCDATA "../src/barlow.ttf"
 1 RT_MANIFEST "pomodoro.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION 1,1,0,0
+PRODUCTVERSION 1,1,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -22,7 +22,7 @@ BEGIN
       VALUE "FileDescription", "FlipPomodoro — помодоро-таймер для Windows"
       VALUE "LegalCopyright", "© 2026 ARTEZ WEB Custom"
       VALUE "InternalName", "FlipPomodoro"
-      VALUE "FileVersion", "1.0.0"
+      VALUE "FileVersion", "1.1.0"
       VALUE "ProductName", "FlipPomodoro"
       VALUE "OriginalFilename", "FlipPomodoro.exe"
     END
@@ -72,7 +72,7 @@ BEGIN
     AUTOCHECKBOX    "Держать поверх других окон", IDC_TOPMOST, 20, 187, 200, 10, WS_TABSTOP
 
     LTEXT           "Пробел: старт и пауза. N: следующий этап. R: этап заново. F11: на весь экран.", IDC_STATIC, 10, 211, 270, 9
-    LTEXT           "FlipPomodoro 1.0  ·  ARTEZ WEB Custom  ·  © 2026", IDC_STATIC, 10, 224, 270, 9, WS_DISABLED
+    LTEXT           "FlipPomodoro 1.1  ·  ARTEZ WEB Custom  ·  © 2026", IDC_STATIC, 10, 224, 270, 9, WS_DISABLED
     DEFPUSHBUTTON   "OK", IDOK, 170, 241, 52, 14
     PUSHBUTTON      "Отмена", IDCANCEL, 228, 241, 52, 14
 END

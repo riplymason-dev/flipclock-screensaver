@@ -1,12 +1,16 @@
 /*
  * FlipPomodoro — помодоро-таймер в стиле перекидных часов FlipClock для Windows 10/11.
  * Разработчик: ARTEZ WEB Custom, © 2026.
- * Чистый Win32 API + GDI/GDI+, один файл, без установки и без интернета.
+ * Чистый Win32 API + GDI/GDI+, один файл, без интернета.
  *
  * Настройки: HKCU\Software\FlipClockPomodoro. При первом запуске вид (шрифт,
  * яркость) берётся из настроек заставки FlipClock, если она уже настроена.
  *
- * Аргумент /fast — для проверки: минуты этапов считаются как секунды.
+ * Скачанный файл при запуске предлагает поставить себя в папку пользователя
+ * (%LOCALAPPDATA%\Programs\FlipPomodoro) и создаёт иконки; права администратора не нужны.
+ *
+ * Аргументы: /portable — не предлагать установку; /uninstall — удалить программу
+ * (/quiet — без вопросов); /fast — для проверки: минуты этапов считаются как секунды.
  */
 #ifndef UNICODE
 #define UNICODE
@@ -15,6 +19,7 @@
 #define _UNICODE
 #endif
 #define _WIN32_WINNT 0x0A00
+#define COBJMACROS
 #define WINVER 0x0A00
 #include <windows.h>
 #include <windowsx.h>
@@ -23,6 +28,9 @@
 #include <dwmapi.h>
 #include <mmsystem.h>
 #include <gdiplus.h>
+#include <initguid.h>
+#include <shlobj.h>
+#include <knownfolders.h>
 #include <math.h>
 #include <stdio.h>
 #include <wchar.h>
@@ -929,10 +937,178 @@ static void PlaceWindow(void) {
     SetWindowPos(g_wnd, NULL, wa.right - w - m, wa.bottom - h - m, w, h, SWP_NOZORDER);
 }
 
+/* --------------------------------------------------------------- установка */
+
+#define REG_UNINST L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FlipPomodoro"
+#define PATH_LEN 1024
+
+static BOOL KnownPath(const KNOWNFOLDERID *id, const wchar_t *tail, wchar_t *out) {
+    PWSTR p = NULL;
+    BOOL ok = SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_CREATE, NULL, &p)) &&
+              wcslen(p) + wcslen(tail) < PATH_LEN;
+    if (ok) { wcscpy(out, p); wcscat(out, tail); }
+    CoTaskMemFree(p);
+    return ok;
+}
+
+static BOOL InstalledDir(wchar_t *out) { return KnownPath(&FOLDERID_UserProgramFiles, L"\\FlipPomodoro", out); }
+static BOOL InstalledExe(wchar_t *out) { return KnownPath(&FOLDERID_UserProgramFiles, L"\\FlipPomodoro\\FlipPomodoro.exe", out); }
+
+static BYTE *ReadAll(const wchar_t *path, DWORD *size) {
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return NULL;
+    DWORD n = GetFileSize(f, NULL), got = 0;
+    BYTE *b = n && n != INVALID_FILE_SIZE ? HeapAlloc(GetProcessHeap(), 0, n) : NULL;
+    if (b && (!ReadFile(f, b, n, &got, NULL) || got != n)) { HeapFree(GetProcessHeap(), 0, b); b = NULL; }
+    CloseHandle(f);
+    *size = n;
+    return b;
+}
+
+/* Программа могла только что закрыться и ещё держать файл — несколько попыток. */
+static BOOL WriteAll(const wchar_t *path, const BYTE *b, DWORD n) {
+    for (int i = 0; i < 20; i++) {
+        HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (f != INVALID_HANDLE_VALUE) {
+            DWORD put = 0;
+            BOOL ok = WriteFile(f, b, n, &put, NULL) && put == n;
+            return CloseHandle(f) && ok;
+        }
+        Sleep(150);
+    }
+    return FALSE;
+}
+
+static BOOL MakeShortcut(const wchar_t *lnk, const wchar_t *exe, const wchar_t *dir) {
+    IShellLinkW *sl; IPersistFile *pf;
+    if (FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&sl))) return FALSE;
+    IShellLinkW_SetPath(sl, exe);
+    IShellLinkW_SetWorkingDirectory(sl, dir);
+    IShellLinkW_SetIconLocation(sl, exe, 0);
+    IShellLinkW_SetDescription(sl, L"Помодоро-таймер");
+    HRESULT hr = IShellLinkW_QueryInterface(sl, &IID_IPersistFile, (void **)&pf);
+    if (SUCCEEDED(hr)) { hr = IPersistFile_Save(pf, lnk, TRUE); IPersistFile_Release(pf); }
+    IShellLinkW_Release(sl);
+    if (SUCCEEDED(hr)) SHChangeNotify(SHCNE_CREATE, SHCNF_PATHW, lnk, NULL);
+    return SUCCEEDED(hr);
+}
+
+static void CloseRunning(void) {
+    HWND w = FindWindowW(WND_CLASS, NULL);
+    if (!w) return;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    PostMessageW(w, WM_CLOSE, 0, 0);
+    if (p) { WaitForSingleObject(p, 5000); CloseHandle(p); }
+}
+
+static void SetStr(HKEY k, const wchar_t *name, const wchar_t *v) {
+    RegSetValueExW(k, name, 0, REG_SZ, (const BYTE *)v, (DWORD)((wcslen(v) + 1) * sizeof(*v)));
+}
+
+/* Копирует себя в папку пользователя, создаёт иконки, запускает установленную копию. */
+static BOOL Install(const wchar_t *self, const wchar_t *exe) {
+    wchar_t dir[PATH_LEN], lnk[PATH_LEN], cmd[PATH_LEN + 32];
+    DWORD n = 0, old = 0;
+    if (!InstalledDir(dir)) return FALSE;
+    BYTE *b = ReadAll(self, &n);
+    if (!b) return FALSE;
+    CloseRunning();
+    CreateDirectoryW(dir, NULL);
+    BYTE *was = ReadAll(exe, &old);
+    BOOL ok = (was && old == n && !memcmp(was, b, n)) || WriteAll(exe, b, n);
+    if (was) HeapFree(GetProcessHeap(), 0, was);
+    HeapFree(GetProcessHeap(), 0, b);
+    if (!ok) return FALSE;
+
+    if (KnownPath(&FOLDERID_Programs, L"\\FlipPomodoro.lnk", lnk)) MakeShortcut(lnk, exe, dir);
+    BOOL icon = KnownPath(&FOLDERID_Desktop, L"\\FlipPomodoro.lnk", lnk) && MakeShortcut(lnk, exe, dir);
+
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, REG_UNINST, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
+        DWORD one = 1;
+        SetStr(k, L"DisplayName", APP_NAME);
+        SetStr(k, L"DisplayVersion", L"1.1.0");
+        SetStr(k, L"Publisher", L"ARTEZ WEB Custom");
+        SetStr(k, L"DisplayIcon", exe);
+        SetStr(k, L"InstallLocation", dir);
+        swprintf(cmd, COUNT(cmd), L"\"%ls\" /uninstall", exe);
+        SetStr(k, L"UninstallString", cmd);
+        RegSetValueExW(k, L"NoModify", 0, REG_DWORD, (BYTE *)&one, sizeof(one));
+        RegSetValueExW(k, L"NoRepair", 0, REG_DWORD, (BYTE *)&one, sizeof(one));
+        RegCloseKey(k);
+    }
+    if (!icon) MessageBoxW(NULL, L"Программа установлена, но иконку на рабочем столе создать не удалось. "
+                                 L"FlipPomodoro есть в меню «Пуск».", APP_NAME, MB_ICONWARNING);
+
+    STARTUPINFOW si = { .cb = sizeof(si) }; PROCESS_INFORMATION pi;
+    swprintf(cmd, COUNT(cmd), L"\"%ls\"", exe);
+    if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) return FALSE;
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    return TRUE;
+}
+
+static int Uninstall(BOOL quiet) {
+    wchar_t exe[PATH_LEN], dir[PATH_LEN], p[PATH_LEN], cmd[3 * PATH_LEN];
+    if (!InstalledExe(exe) || !InstalledDir(dir)) return 1;
+    if (!quiet && MessageBoxW(NULL, L"Удалить FlipPomodoro вместе с настройками?", APP_NAME,
+                              MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
+    CloseRunning();
+    if (KnownPath(&FOLDERID_Programs, L"\\FlipPomodoro.lnk", p)) DeleteFileW(p);
+    if (KnownPath(&FOLDERID_Desktop, L"\\FlipPomodoro.lnk", p)) {
+        DeleteFileW(p);
+        SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW, p, NULL);
+    }
+    RegDeleteTreeW(HKEY_CURRENT_USER, REG_KEY);
+    RegDeleteTreeW(HKEY_CURRENT_USER, REG_UNINST);
+
+    /* сам себя запущенный файл удалить не может: это сделает cmd через пару секунд */
+    wchar_t sys[MAX_PATH], shell[MAX_PATH + 16];
+    GetSystemDirectoryW(sys, MAX_PATH);
+    swprintf(shell, COUNT(shell), L"%ls\\cmd.exe", sys);
+    swprintf(cmd, COUNT(cmd), L"cmd.exe /d /c \"ping -n 3 127.0.0.1 >nul & del /q \"%ls\" & rmdir \"%ls\"\"", exe, dir);
+    STARTUPINFOW si = { .cb = sizeof(si) }; PROCESS_INFORMATION pi;
+    if (CreateProcessW(shell, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, sys, &si, &pi)) {
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    }
+    return 0;
+}
+
+/* TRUE — эта копия своё дело сделала и должна выйти. */
+static BOOL OfferInstall(void) {
+    wchar_t self[PATH_LEN], exe[PATH_LEN];
+    DWORD n = GetModuleFileNameW(NULL, self, PATH_LEN);
+    if (!n || n >= PATH_LEN || !InstalledExe(exe) || !_wcsicmp(self, exe)) return FALSE;
+
+    if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) {
+        enum { B_INSTALL = 101, B_RUN = 102 };
+        TASKDIALOG_BUTTON bt[] = { { B_INSTALL, L"Установить" }, { B_RUN, L"Запустить без установки" } };
+        TASKDIALOGCONFIG tc = { .cbSize = sizeof(tc), .hInstance = g_inst,
+            .dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT,
+            .pszWindowTitle = APP_NAME, .pszMainIcon = MAKEINTRESOURCEW(IDI_APP),
+            .pszMainInstruction = L"Установить FlipPomodoro?",
+            .pszContent = L"На рабочем столе и в меню «Пуск» появится иконка. Дальше запускайте таймер с неё.\n"
+                          L"Скачанный файл после этого можно удалить.",
+            .cButtons = COUNT(bt), .pButtons = bt, .nDefaultButton = B_INSTALL };
+        int b = 0;
+        if (FAILED(TaskDialogIndirect(&tc, &b, NULL, NULL))) return FALSE;
+        if (b == B_RUN) return FALSE;
+        if (b != B_INSTALL) return TRUE;
+    }
+    if (Install(self, exe)) return TRUE;
+    MessageBoxW(NULL, L"Установить не получилось. Таймер запустится без установки.", APP_NAME, MB_ICONWARNING);
+    return FALSE;
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     (void)prev;
     g_inst = inst;
     g_fast = wcsstr(cmd, L"/fast") != NULL;
+
+    HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (wcsstr(cmd, L"/uninstall")) return Uninstall(wcsstr(cmd, L"/quiet") != NULL);
+    if (!wcsstr(cmd, L"/portable") && OfferInstall()) return 0;
 
     CreateMutexW(NULL, FALSE, L"FlipPomodoro.Single");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -966,5 +1142,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     while (GetMessageW(&m, NULL, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
     PlaySoundW(NULL, NULL, 0);
     GdiplusShutdown(tok);
+    if (SUCCEEDED(com)) CoUninitialize();
     return 0;
 }
