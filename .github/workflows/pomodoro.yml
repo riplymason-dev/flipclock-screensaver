@@ -1,0 +1,20 @@
+name: Pomodoro (Windows)
+on:
+  push:
+    paths: ['pomodoro/**', 'dist/FlipPomodoro-Windows.exe', '.github/workflows/pomodoro.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверка в Windows
+        shell: pwsh
+        run: pomodoro/test/smoke.ps1 -Exe "$PWD/dist/FlipPomodoro-Windows.exe" -Shots "$PWD/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pomodoro-shots
+          path: shots
