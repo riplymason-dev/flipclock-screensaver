@@ -18,8 +18,3 @@ jobs:
         with:
           name: pomodoro-shots
           path: shots
-      - name: ВРЕМЕННО снимки в журнал
-        if: always()
-        shell: pwsh
-        run: |
-          Get-ChildItem shots/7-*.png, shots/3-*.png | % { "IMG $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }
