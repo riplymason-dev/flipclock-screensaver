@@ -28,7 +28,10 @@ $script:bad = 0
 
 function Check($name, $ok, $info) { if (!$ok) { $script:bad++ }; "$(if ($ok) {'OK  '} else {'FAIL'}) $name  [$info]" }
 function Start-App([string]$a) {
-  if ($a) { Start-Process $Exe $a } else { Start-Process $Exe }
+  Start-Process $Exe "/portable $a"
+  Wait-App
+}
+function Wait-App {
   foreach ($i in 1..50) { Start-Sleep -Milliseconds 100; $script:h = [W]::FindWindow('FlipPomodoroWnd', [NullString]::Value); if ($h -ne 0) { break } }
   if ($h -eq 0) { throw 'окно не появилось' }
   Start-Sleep -Milliseconds 700
@@ -84,7 +87,7 @@ Stop-App; Check 'закрылось' ([W]::FindWindow('FlipPomodoroWnd', [NullSt
 Set-ItemProperty $key WorkMinutes 3; Set-ItemProperty $key BreakMinutes 2; Set-ItemProperty $key LongBreakMinutes 4
 Start-App '/fast'
 $b = Rect $h; Check 'помнит место' ($b.L -eq 60 -and $b.T -eq 50 -and $b.R -eq 700) "$($b.L),$($b.T),$($b.R)"
-Start-Process $Exe; Start-Sleep -Milliseconds 700
+Start-Process $Exe '/portable'; Start-Sleep -Milliseconds 700
 Check 'второй запуск не создаёт копию' (@(Get-Process FlipPomodoro*).Count -eq 1) ''
 Key 0x20
 $seq = @(); $w = [Diagnostics.Stopwatch]::StartNew()
@@ -97,5 +100,42 @@ $t = $seq -join ' > '
 Check 'круг этапов' ($t -eq 'Работа > Перерыв > Работа > Перерыв > Работа > Перерыв > Работа > Длинный перерыв > Работа') $t
 Shot '9-new-round' $h
 Stop-App
+
+# установка: копия с пометкой «из интернета», как после скачивания и распаковки
+$dl = Join-Path $env:TEMP 'Проверка загрузки'; New-Item -ItemType Directory -Force $dl | Out-Null
+$src = Join-Path $dl 'FlipPomodoro для Windows.exe'; Copy-Item $Exe $src
+Set-Content $src -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3"
+$dir = "$env:LOCALAPPDATA\Programs\FlipPomodoro"; $inst = "$dir\FlipPomodoro.exe"
+$desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'FlipPomodoro.lnk'
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'FlipPomodoro.lnk'
+function Run-Downloaded { $i = [Diagnostics.ProcessStartInfo]::new($src); $i.UseShellExecute = $false; [void][Diagnostics.Process]::Start($i) }
+function Ask-Dialog { foreach ($i in 1..50) { Start-Sleep -Milliseconds 100; $d = [W]::FindWindow('#32770', 'FlipPomodoro'); if ($d -ne 0) { break } }; Start-Sleep -Milliseconds 500; $d }
+function Running { (Get-Process FlipPomodoro* | Select-Object -First 1).Path }
+
+Run-Downloaded; $d = Ask-Dialog; Check 'предлагает установку' ($d -ne 0) $d; Shot '10-install' $d
+[void][W]::PostMessage($d, 0x466, 102, 0); Wait-App
+Check 'запуск без установки' ((Running) -eq $src -and !(Test-Path $inst)) (Running)
+Stop-App
+Run-Downloaded; $d = Ask-Dialog; [void][W]::PostMessage($d, 0x466, 101, 0); Wait-App
+Check 'работает установленная копия' ((Running) -eq $inst) (Running)
+Check 'файл тот же' ((Get-FileHash $inst).Hash -eq (Get-FileHash $Exe).Hash) ''
+Check 'нет пометки «из интернета»' (!(Get-Item $inst -Stream Zone.Identifier -ErrorAction Ignore)) ''
+$sh = New-Object -ComObject WScript.Shell
+foreach ($l in $desk, $menu) { Check 'иконка' ((Test-Path $l) -and $sh.CreateShortcut($l).TargetPath -eq $inst) $l }
+Stop-App
+Remove-Item $dl -Recurse
+Start-Process $desk; Wait-App; Check 'запуск с иконки без вопросов' ((Running) -eq $inst) (Running)
+
+# новая версия поверх запущенной старой: ставится без вопроса
+New-Item -ItemType Directory -Force $dl | Out-Null; Copy-Item $Exe $src
+Stop-App; Add-Content $inst 'old'; Start-Process $desk; Wait-App; $old = (Get-Process FlipPomodoro*).Id
+Run-Downloaded; Start-Sleep -Seconds 3; Wait-App
+Check 'обновление' ((Get-FileHash $inst).Hash -eq (Get-FileHash $Exe).Hash -and (Running) -eq $inst -and (Get-Process FlipPomodoro*).Id -ne $old) (Running)
+
+$un = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FlipPomodoro'
+Check 'есть в списке программ' ((Get-ItemProperty $un).UninstallString -eq "`"$inst`" /uninstall") ''
+Start-Process $inst '/uninstall /quiet'; Start-Sleep -Seconds 6
+Check 'удаление' (!(Test-Path $dir) -and !(Test-Path $desk) -and !(Test-Path $menu) -and !(Test-Path $un) -and !(Test-Path $key)) ''
+Remove-Item $dl -Recurse
 if ($bad) { "Ошибок: $bad"; exit 1 }
 'Всё прошло'
